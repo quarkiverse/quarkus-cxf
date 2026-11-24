@@ -4,6 +4,7 @@ import static java.util.stream.Collectors.toList;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +12,12 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+import javax.wsdl.Binding;
+import javax.wsdl.Definition;
+import javax.wsdl.Port;
+import javax.wsdl.PortType;
+import javax.wsdl.Service;
+import javax.wsdl.WSDLException;
 import javax.xml.namespace.QName;
 
 import jakarta.annotation.PostConstruct;
@@ -27,9 +34,11 @@ import org.apache.cxf.configuration.security.AuthorizationPolicy;
 import org.apache.cxf.endpoint.Client;
 import org.apache.cxf.frontend.ClientProxy;
 import org.apache.cxf.jaxws.JaxWsProxyFactoryBean;
+import org.apache.cxf.jaxws.support.JaxWsServiceFactoryBean;
 import org.apache.cxf.message.Message;
 import org.apache.cxf.transport.http.HTTPConduitFactory;
 import org.apache.cxf.ws.addressing.WSAContextUtils;
+import org.apache.cxf.wsdl.WSDLManager;
 import org.jboss.logging.Logger;
 
 import io.quarkiverse.cxf.CxfClientConfig.Auth;
@@ -151,8 +160,18 @@ public abstract class CxfClientProducer {
         final Map<String, Object> props = new LinkedHashMap<>();
         factory.setProperties(props);
         props.put(CXFClientInfo.class.getName(), cxfClientInfo);
-        LOGGER.debugf("using servicename {%s}%s", cxfClientInfo.getWsNamespace(), cxfClientInfo.getWsName());
-        factory.setServiceName(new QName(cxfClientInfo.getWsNamespace(), cxfClientInfo.getWsName()));
+        final String wsdlUrl = cxfClientInfo.getWsdlUrl();
+        /*
+         * If the SEI does not specify any service name, the service name is chosen by the server and we cannot derive
+         * it reliably from the SEI. If there is a WSDL, we look the service up there later.
+         * See https://github.com/quarkiverse/quarkus-cxf/issues/1925
+         */
+        final boolean lookUpServiceNameInWsdl = wsdlUrl != null && !wsdlUrl.isEmpty()
+                && (cxfClientInfo.getWsName() == null || cxfClientInfo.getWsName().isEmpty());
+        if (!lookUpServiceNameInWsdl) {
+            LOGGER.debugf("using servicename {%s}%s", cxfClientInfo.getWsNamespace(), cxfClientInfo.getWsName());
+            factory.setServiceName(new QName(cxfClientInfo.getWsNamespace(), cxfClientInfo.getWsName()));
+        }
         if (cxfClientInfo.getEpName() != null) {
             factory.setEndpointName(new QName(cxfClientInfo.getEpNamespace(), cxfClientInfo.getEpName()));
         }
@@ -160,8 +179,8 @@ public abstract class CxfClientProducer {
         if (cxfClientInfo.getSoapBinding() != null) {
             factory.setBindingId(cxfClientInfo.getSoapBinding());
         }
-        if (cxfClientInfo.getWsdlUrl() != null && !cxfClientInfo.getWsdlUrl().isEmpty()) {
-            factory.setWsdlURL(cxfClientInfo.getWsdlUrl());
+        if (wsdlUrl != null && !wsdlUrl.isEmpty()) {
+            factory.setWsdlURL(wsdlUrl);
         }
 
         final AuthorizationPolicy authorizationPolicy = authorizationPolicy(cxfClientInfo.getAuth());
@@ -220,6 +239,16 @@ public abstract class CxfClientProducer {
              */
             bus.setExtension(conduitFactory, HTTPConduitFactory.class);
 
+            /*
+             * Must be done after setting the client specific HTTPConduitFactory so that it is honored for getting
+             * the WSDL. getServiceQName(false) does not set the default service name as a side effect.
+             * We do not override the service name possibly set by a ClientFactoryCustomizer
+             */
+            if (lookUpServiceNameInWsdl && factory.getServiceFactory().getServiceQName(false) == null) {
+                factory.setServiceName(lookUpServiceName(bus, wsdlUrl, quarkusClientFactoryBean, cxfClientInfo,
+                        clientString, sei));
+            }
+
             LOGGER.debug("cxf client loaded for " + sei);
             result = factory.create();
         } finally {
@@ -235,6 +264,150 @@ public abstract class CxfClientProducer {
         }
 
         return result;
+    }
+
+    /**
+     * Look up the name of the WSDL service having a port bound to the port type of the given SEI.
+     *
+     * @return the name of the service to use
+     * @throws RuntimeException if the WSDL cannot be loaded
+     * @throws IllegalStateException if the WSDL contains no such service or multiple such services
+     */
+    private static QName lookUpServiceName(
+            Bus bus,
+            String wsdlUrl,
+            QuarkusClientFactoryBean clientFactoryBean,
+            CXFClientInfo cxfClientInfo,
+            String clientString,
+            String sei) {
+        final Definition definition;
+        try {
+            /* WSDLManager caches the definition, so that CXF does not need to download it again */
+            definition = bus.getExtension(WSDLManager.class).getDefinition(wsdlUrl);
+        } catch (WSDLException | RuntimeException e) {
+            /* QuarkusWSDLManager reports some failures, such as HTTP 404, as plain RuntimeExceptions */
+            throw new RuntimeException("Could not load %s to look up the service name for %s".formatted(wsdlUrl,
+                    clientString), e);
+        }
+        final QName portTypeName = ((JaxWsServiceFactoryBean) clientFactoryBean.getServiceFactory())
+                .getJaxWsImplementorInfo()
+                .getInterfaceName();
+        final QName result = findServiceName(
+                definition,
+                portTypeName,
+                cxfClientInfo.getEpNamespace(),
+                cxfClientInfo.getEpName(),
+                wsdlUrl,
+                cxfClientInfo.getConfigKey(),
+                sei);
+        LOGGER.debugf("using servicename %s found in %s by port type %s", result, wsdlUrl, portTypeName);
+        return result;
+    }
+
+    /**
+     * Find the only service in the given WSDL {@code definition} having a port bound to the given {@code portTypeName}.
+     * Several ports of the same service (e.g. a SOAP 1.1 and a SOAP 1.2 one) count as one service.
+     *
+     * @param definition the WSDL document to search
+     * @param portTypeName the name of the port type corresponding to the client's SEI
+     * @param endpointNamespace the value of {@code quarkus.cxf.client."client-name".endpoint-namespace} or {@code null}
+     * @param endpointName the value of {@code quarkus.cxf.client."client-name".endpoint-name} or {@code null}; if set,
+     *        only ports having this name are considered
+     * @param wsdlUrl the location of the {@code definition}, used in exception messages
+     * @param configKey the client name or {@code null}, used in exception messages
+     * @param sei the class name of the client's SEI, used in exception messages
+     * @return the name of the found service
+     * @throws IllegalStateException if there is no such service or if there are multiple ones
+     */
+    static QName findServiceName(
+            Definition definition,
+            QName portTypeName,
+            String endpointNamespace,
+            String endpointName,
+            String wsdlUrl,
+            String configKey,
+            String sei) {
+        final String clientKey = "quarkus.cxf.client.\"" + (configKey != null ? configKey : "client-name") + "\"";
+        final String portFilter = endpointName == null
+                ? ""
+                : " named " + (endpointNamespace == null || endpointNamespace.isEmpty()
+                        ? endpointName
+                        : new QName(endpointNamespace, endpointName).toString());
+        QName result = null;
+        for (Object s : definition.getAllServices().values()) {
+            final Service service = (Service) s;
+            if (hasPort(service, portTypeName, endpointNamespace, endpointName)) {
+                final QName serviceName = service.getQName();
+                if (result != null && !result.equals(serviceName)) {
+                    throw new IllegalStateException("Cannot determine the WSDL service for " + clientKey
+                            + " because the WSDL " + wsdlUrl + " contains multiple services having a port of type "
+                            + portTypeName + portFilter + ", such as " + result + " and " + serviceName
+                            + ". Set " + clientKey + ".endpoint-name (and " + clientKey
+                            + ".endpoint-namespace if needed) to the name of the port you want to use.");
+                }
+                result = serviceName;
+            }
+        }
+        if (result == null) {
+            final List<String> portsOfPortType = endpointName == null
+                    ? List.of()
+                    : portsBoundTo(definition, portTypeName);
+            if (!portsOfPortType.isEmpty()) {
+                /* The port type matches, only the endpoint-name filter excluded all ports */
+                throw new IllegalStateException("Cannot determine the WSDL service for " + clientKey
+                        + " because the WSDL " + wsdlUrl + " contains no port" + portFilter + " of type " + portTypeName
+                        + ". Ports of that type available in the WSDL: " + portsOfPortType + ". Make sure that "
+                        + clientKey + ".endpoint-name (and " + clientKey + ".endpoint-namespace if set) match one of them.");
+            }
+            throw new IllegalStateException("Cannot determine the WSDL service for " + clientKey
+                    + " because the WSDL " + wsdlUrl + " contains no service having a port of type " + portTypeName
+                    + portFilter + ". Port types available in the WSDL: "
+                    + definition.getAllPortTypes().keySet().stream().map(Object::toString).sorted().toList()
+                    + ". Make sure that the name and targetNamespace attributes of the @WebService annotation on "
+                    + sei + " match one of them.");
+        }
+        return result;
+    }
+
+    /**
+     * @return the sorted names of all ports bound to the given {@code portTypeName}, qualified by the namespace of their
+     *         service; used only for exception messages
+     */
+    private static List<String> portsBoundTo(Definition definition, QName portTypeName) {
+        final List<String> result = new ArrayList<>();
+        for (Object s : definition.getAllServices().values()) {
+            final Service service = (Service) s;
+            if (hasPort(service, portTypeName, null, null)) {
+                for (Object p : service.getPorts().values()) {
+                    final Port port = (Port) p;
+                    final Binding binding = port.getBinding();
+                    final PortType portType = binding != null ? binding.getPortType() : null;
+                    if (portType != null && portTypeName.equals(portType.getQName())) {
+                        result.add(new QName(service.getQName().getNamespaceURI(), port.getName()).toString());
+                    }
+                }
+            }
+        }
+        result.sort(null);
+        return result;
+    }
+
+    private static boolean hasPort(Service service, QName portTypeName, String endpointNamespace, String endpointName) {
+        for (Object p : service.getPorts().values()) {
+            final Port port = (Port) p;
+            if (endpointName != null
+                    && (!endpointName.equals(port.getName())
+                            || (endpointNamespace != null && !endpointNamespace.isEmpty()
+                                    && !endpointNamespace.equals(service.getQName().getNamespaceURI())))) {
+                continue;
+            }
+            final Binding binding = port.getBinding();
+            final PortType portType = binding != null ? binding.getPortType() : null;
+            if (portType != null && portTypeName.equals(portType.getQName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static AuthorizationPolicy authorizationPolicy(Auth authorization) {
