@@ -333,12 +333,6 @@ public class CXFClientInfo {
             throw new IllegalArgumentException(key + ".vertx.http-versions cannot be combined with " + key
                     + ".version = " + config.version() + "; leave version at auto");
         }
-        /*
-         * FIXME: (minor, question) SmallRye Config drops empty list items before we get here, so 2,,1.1 and 2,1.1,
-         * are accepted as 2,1.1 and the message below shows the normalized value rather than what the user wrote
-         * (2,,3 is reported as 2,3). Fine if intended - then please cover it in HttpVersionsConfigTest so that
-         * the behavior is pinned down.
-         */
         /* Whitespace around the list items is not significant */
         final String value = configured.get().stream().map(String::trim).collect(Collectors.joining(","));
         final List<HttpVersion> versions = SUPPORTED_HTTP_VERSIONS.get(value);
