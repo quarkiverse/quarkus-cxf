@@ -1,0 +1,57 @@
+= {quarkus-cxf-project-name} 3.33.16 LTS release notes
+
+== Important dependency upgrades
+
+* Quarkus 3.33.4 -> 3.33.5 - link:https://github.com/quarkusio/quarkus/compare/3.33.4+++...+++3.33.5[changelog]
+** See also https://quarkus.io/blog/quarkus-3-33-4-1-released/[Quarkus 3.33.4.1]
+and https://quarkus.io/blog/quarkus-3-33-4-2-released/[Quarkus 3.33.4.2] announcements.
+
+* Apache WSS4J 4.0.2 -> 4.0.3 - https://github.com/apache/ws-wss4j/releases/tag/wss4j-4.0.3[release notes], link:https://github.com/apache/ws-wss4j/compare/wss4j-4.0.2+++...+++wss4j-4.0.3[changelog], fixed CVEs (see the https://ws.apache.org/wss4j/security_advisories.html[Apache WSS4J security advisories] for details):
+** https://www.cve.org/CVERecord?id=CVE-2026-115690[CVE-2026-115690] Replay protection can be bypassed by concurrent copies of a message
+
+== Bugfixes
+
+=== https://github.com/quarkiverse/quarkus-cxf/issues/2394[#2394] `VertxHttpClientHTTPConduit` may pass an empty body to the XML parser on transport or timeout exceptions
+
+Before {quarkus-cxf-project-name} 3.33.16, 3.40.4 and 4.0.0, when reading the response body failed
+due to a transport exception or a receive timeout,
+the client could fail with `Unexpected EOF in prolog` thrown by the XML parser,
+instead of the original exception.
+Since {quarkus-cxf-project-name} 3.33.16, 3.40.4 and 4.0.0,
+the original exception or the receive timeout is propagated to the caller.
+
+=== `quarkus.cxf.client.worker-dispatch-timeout` applied also to waiting for the response
+
+`xref:reference/extensions/quarkus-cxf.adoc#quarkus-cxf_quarkus-cxf-client-worker-dispatch-timeout[quarkus.cxf.client.worker-dispatch-timeout]`
+is documented as a timeout within which a client call issued on Vert.x Event Loop thread
+must start executing on a worker thread.
+
+Before {quarkus-cxf-project-name} 3.33.16, 3.40.4 and 4.0.0, for calls made via `CxfMutinyUtils`,
+the timeout was canceled only when the response arrived.
+Therefore, calls whose responses took longer than the timeout failed,
+even though they were dispatched to a worker thread in time.
+Since {quarkus-cxf-project-name} 3.33.16, 3.40.4 and 4.0.0,
+the timeout is canceled as soon as the call starts executing on a worker thread.
+The time spent waiting for the response is limited only by
+`xref:reference/extensions/quarkus-cxf.adoc#quarkus-cxf_quarkus-cxf-client-client-name-receive-timeout[quarkus.cxf.client."client-name".receive-timeout]`.
+
+=== https://issues.apache.org/jira/browse/WSS-731[WSS-731] Streaming WS-SecurityPolicy `SignedElements` rejected SAML assertions signed through STR-Transform
+
+Since {quarkus-cxf-project-name} xref:release-notes/3.33.14.adoc[3.33.14] and 3.40.2,
+descendant steps (`//`) are rejected in XPath expressions of streaming WS-SecurityPolicy assertions
+and they have to be replaced by simple element paths,
+such as `/soap:Envelope/soap:Header/wsse:Security/saml2:Assertion`.
+
+Before {quarkus-cxf-project-name} 3.33.16, 3.40.4 and 4.0.0, a service having
+`xref:reference/extensions/quarkus-cxf-rt-ws-security.adoc#quarkus-cxf_quarkus-cxf-endpoint-endpoint-path-security-enable-streaming[quarkus.cxf.endpoint."/endpoint-path".security.enable.streaming]`
+set to `true` rejected requests carrying a SAML assertion signed through an STR-Transform reference,
+if its WS-SecurityPolicy required the assertion to be signed through such a simple element path in `SignedElements`.
+The assertion was reported as unsigned to the policy validation, even though it was covered by a valid signature,
+and the policy validation failed with a message ending with `Assertion must be signed`.
+Hence, there was no way to make such a policy work after removing `//` from it.
+
+Since {quarkus-cxf-project-name} 3.33.16, 3.40.4 and 4.0.0, which come with WSS4J 4.0.3, such requests are accepted.
+
+== Full changelog
+
+https://github.com/quarkiverse/quarkus-cxf/compare/3.33.15+++...+++3.33.16
