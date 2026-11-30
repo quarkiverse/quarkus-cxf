@@ -153,6 +153,24 @@ unzip -l ~/.m2/repository/$grouIdPath/<artifactId>/<version>/<artifactId>-<versi
 javap -public -classpath <jar> com.foo.bar.ClassName
 ```
 
+## Commits and pull requests
+
+* Once coding a feature or another kind of issue is finished and before the pull request is created: 
+  * Relevant parts of the content under `docs/specs` should be added to the associated issue trackers
+  * The files under `docs/specs`, that did not exist before the current topic branch was forked from main,
+    should be removed
+  * The commits in the current topic branch should be squashed, unless 
+    * The change is large enough
+    * There are complex renamings/refactorings included that were done before the actual feature implementation or bug fix
+  * The message of the main feature implementation or bug fix commit should have the format 
+
+```
+<issue-title>, fix #<issue-id>
+```    
+
+* The pull request should have title consisting of `<issue-title>` solely
+* The description of the pull request should start with `fix #<issue-id>`
+
 ## AI Agent Rules of Engagement
 
 <!-- Adapted from https://raw.githubusercontent.com/apache/camel/refs/heads/main/AGENTS.md -->
