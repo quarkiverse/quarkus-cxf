@@ -317,7 +317,7 @@ This is a breaking change:
   Before {quarkus-cxf-project-name} 4.0.0, such a client was created with default settings
   and only a warning was logged.
 
-See also xref:user-guide/advanced-client-topics/client-endpoint-url-defaults.adoc[`client-endpoint-url` is required]
+See also xref:user-guide/advanced-client-topics/client-endpoint-url-defaults.adoc[Client endpoint URL defaults]
 and https://github.com/quarkiverse/quarkus-cxf/issues/2457[#2457].
 
 === `quarkus.cxf.client."client-name".alternative` is not supported anymore
@@ -347,7 +347,7 @@ Remove the option from your configuration and do one of the following:
 If there are multiple `quarkus.cxf.client."client-name"` configurations having `service-interface`
 set to the service endpoint interface of a client injected without a client name, the build fails.
 
-See also xref:user-guide/advanced-client-topics/client-endpoint-url-defaults.adoc[`client-endpoint-url` is required]
+See also xref:user-guide/advanced-client-topics/client-endpoint-url-defaults.adoc[Client endpoint URL defaults]
 and https://github.com/quarkiverse/quarkus-cxf/issues/2470[#2470].
 
 === Dummy logging extension no longer published

@@ -5,10 +5,13 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -18,6 +21,7 @@ import jakarta.enterprise.inject.Disposes;
 import jakarta.enterprise.inject.Produces;
 import jakarta.enterprise.inject.spi.InjectionPoint;
 import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import jakarta.xml.ws.BindingProvider;
 import jakarta.xml.ws.soap.SOAPBinding;
 
@@ -37,6 +41,7 @@ import org.jboss.jandex.Type;
 import org.jboss.logging.Logger;
 
 import io.quarkiverse.cxf.CXFClientData;
+import io.quarkiverse.cxf.CXFClientUrls;
 import io.quarkiverse.cxf.CXFRecorder;
 import io.quarkiverse.cxf.ClientInjectionPoint;
 import io.quarkiverse.cxf.CxfClientProducer;
@@ -45,11 +50,13 @@ import io.quarkiverse.cxf.CxfFixedConfig.ClientFixedConfig;
 import io.quarkiverse.cxf.HTTPConduitImpl;
 import io.quarkiverse.cxf.annotation.CXFClient;
 import io.quarkiverse.cxf.graal.QuarkusCxfFeature;
+import io.quarkus.arc.deployment.BeanDiscoveryFinishedBuildItem;
 import io.quarkus.arc.deployment.GeneratedBeanBuildItem;
 import io.quarkus.arc.deployment.GeneratedBeanGizmoAdaptor;
 import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
 import io.quarkus.arc.deployment.UnremovableBeanBuildItem;
 import io.quarkus.arc.processor.DotNames;
+import io.quarkus.arc.processor.InjectionPointInfo;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.annotations.ExecutionTime;
@@ -166,6 +173,28 @@ public class CxfClientProcessor {
                 }).forEach(synthetics::produce);
     }
 
+    /**
+     * Makes the values of {@link CXFClient#url()} of the injection points of all enabled beans available at runtime,
+     * so that injection points of the same client specifying different URLs can be detected when the client is created.
+     *
+     * @param config the build time configuration
+     * @param beanDiscoveryFinished the source of the injection points of all enabled class-based beans
+     * @param recorder the recorder to pass the URLs to
+     * @return a new {@link SyntheticBeanBuildItem} producing a {@link CXFClientUrls} bean
+     */
+    @BuildStep
+    @Record(ExecutionTime.STATIC_INIT)
+    SyntheticBeanBuildItem clientUrls(
+            CxfFixedConfig config,
+            BeanDiscoveryFinishedBuildItem beanDiscoveryFinished,
+            CXFRecorder recorder) {
+        return SyntheticBeanBuildItem
+                .configure(CXFClientUrls.class)
+                .scope(Singleton.class)
+                .runtimeValue(recorder.cxfClientUrls(findClientUrls(beanDiscoveryFinished.getInjectionPoints(), config)))
+                .done();
+    }
+
     private static AnnotationInstance findWebServiceClientAnnotation(IndexView index, DotName seiName) {
         Collection<AnnotationInstance> annotations = index.getAnnotations(CxfDotNames.WEBSERVICE_CLIENT);
         for (AnnotationInstance annotation : annotations) {
@@ -219,6 +248,58 @@ public class CxfClientProcessor {
                 .distinct();
     }
 
+    /**
+     * Groups the values of {@link CXFClient#url()} of the given {@code injectionPoints} by client name.
+     * <p>
+     * The given {@code injectionPoints} are supposed to belong to enabled beans only.
+     * {@link CXFClient} annotations present in classes that are not enabled beans must not be passed,
+     * because clients are never injected into those.
+     * Those are, for instance, classes whose build time conditions, such as
+     * {@code io.quarkus.arc.profile.IfBuildProfile}, are not satisfied, or alternatives that are not selected.
+     * <p>
+     * The injection points without a client name are listed under the name of the only
+     * {@code quarkus.cxf.client."client-name"} having {@code service-interface} set to their Service Endpoint
+     * Interface, or under the fully qualified class name of their Service Endpoint Interface, if there is no such
+     * configuration.
+     * Note that there is a similar algorithm implemented in
+     * {@code io.quarkiverse.cxf.CxfClientProducer.selectClientConfig(CxfConfig, CxfFixedConfig, CXFClientUrls, String, String, String)}.
+     *
+     * @param injectionPoints the injection points of enabled beans to search for {@link CXFClient} qualifiers;
+     *        the ones without {@link CXFClient} are ignored
+     * @param config the {@link CxfFixedConfig} to search for {@link ClientFixedConfig#serviceInterface()}
+     * @return a map from client names to sorted lists of distinct raw values of {@link CXFClient#url()};
+     *         an injection point not specifying {@link CXFClient#url()} contributes an empty string
+     * @throws IllegalStateException if there are too many {@link ClientFixedConfig}s available for the Service Endpoint
+     *         Interface of some injection point without a client name
+     */
+    static Map<String, List<String>> findClientUrls(Collection<InjectionPointInfo> injectionPoints, CxfFixedConfig config) {
+        final Map<String, Set<String>> urlsByClientName = new TreeMap<>();
+        for (InjectionPointInfo injectionPoint : injectionPoints) {
+            final AnnotationInstance annotation = injectionPoint.getRequiredQualifier(CxfDotNames.CXFCLIENT_ANNOTATION);
+            if (annotation == null) {
+                continue;
+            }
+            final AnnotationValue value = annotation.value();
+            final AnnotationValue url = annotation.value("url");
+            /* For Instance<T>, the required type is T */
+            final DotName typeName = injectionPoint.getRequiredType().name();
+            final String clientName;
+            if (value != null && !value.asString().isEmpty()) {
+                clientName = value.asString();
+            } else if (CxfDotNames.CXF_CLIENT_INFO.equals(typeName)) {
+                /* CXFClientInfo cannot be injected without a client name */
+                continue;
+            } else {
+                final String sei = typeName.toString();
+                clientName = findClientConfigBySei(config, sei).map(Map.Entry::getKey).orElse(sei);
+            }
+            urlsByClientName.computeIfAbsent(clientName, k -> new TreeSet<>()).add(url != null ? url.asString() : "");
+        }
+        final Map<String, List<String>> result = new TreeMap<>();
+        urlsByClientName.forEach((clientName, urls) -> result.put(clientName, new ArrayList<>(urls)));
+        return Collections.unmodifiableMap(result);
+    }
+
     private static Map<String, ClientFixedConfig> findClientSEIsInUse(IndexView index, CxfFixedConfig config) {
         final Map<String, ClientFixedConfig> seiToClientConfig = new TreeMap<>();
         findClientInjectionPoints(index).forEach(clientInjectionPoint -> {
@@ -260,7 +341,7 @@ public class CxfClientProcessor {
      * Find a {@link ClientFixedConfig} by the given client configuration {@code key} or by the given
      * {@code serviceInterfaceName}.
      * Note that there is a similar algorithm implemented in
-     * {@code io.quarkiverse.cxf.CxfClientProducer.selectorCXFClientInfo(CxfConfig, CxfFixedConfig, InjectionPoint, CXFClientInfo)}
+     * {@code io.quarkiverse.cxf.CxfClientProducer.selectClientConfig(CxfConfig, CxfFixedConfig, String, String)}
      *
      * @param config the {@link CxfFixedConfig} to search in
      * @param key the key to lookup in the {@link CxfFixedConfig#clients} map
@@ -284,19 +365,38 @@ public class CxfClientProcessor {
             return result;
         }
 
+        return findClientConfigBySei(config, serviceInterfaceName)
+                .map(Map.Entry::getValue)
+                /*
+                 * We cannot tell at build time, whether this is illegal, because there can be some runtime config
+                 * for the given key that we do not see here. So we just return a default ClientFixedConfig
+                 */
+                .orElseGet(ClientFixedConfig::createDefault);
+    }
+
+    /**
+     * Find the only {@link ClientFixedConfig} having {@link ClientFixedConfig#serviceInterface()} equal to the given
+     * {@code serviceInterfaceName}.
+     *
+     * @param config the {@link CxfFixedConfig} to search in
+     * @param serviceInterfaceName {@link ClientFixedConfig#serviceInterface} to look for
+     * @return the matching entry of {@link CxfFixedConfig#clients()} or an empty {@link Optional} if there is none
+     *
+     * @throws IllegalStateException if there are too many {@link ClientFixedConfig}s available for the given
+     *         {@code serviceInterfaceName}
+     */
+    static Optional<Map.Entry<String, ClientFixedConfig>> findClientConfigBySei(
+            CxfFixedConfig config,
+            String serviceInterfaceName) {
         final List<Map.Entry<String, ClientFixedConfig>> configsBySei = config.clients().entrySet().stream()
                 .filter(cl -> serviceInterfaceName.equals(cl.getValue().serviceInterface().orElse(null)))
                 .collect(Collectors.toList());
 
         switch (configsBySei.size()) {
             case 0:
-                /*
-                 * We cannot tell at build time, whether this is illegal, because there can be some runtime config
-                 * for the given key that we do not see here. So we just return a default ClientFixedConfig
-                 */
-                return ClientFixedConfig.createDefault();
+                return Optional.empty();
             case 1:
-                return configsBySei.get(0).getValue();
+                return Optional.of(configsBySei.get(0));
             default:
                 throw new IllegalStateException("quarkus.cxf.client.\"client-name\".service-interface = "
                         + serviceInterfaceName + " expected once, but found " + configsBySei.size() + " times in "
