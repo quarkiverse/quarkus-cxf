@@ -26,3 +26,19 @@ Since {quarkus-cxf-project-name} 4.0.1, it returns the values required by the Se
 This is a change of behavior visible to applications.
 If your code compares the value returned by `getProtocol()` with `http/1.0`, `http/1.1`, `h2` or `h3`,
 change it to use the new values.
+
+=== https://github.com/quarkiverse/quarkus-cxf/issues/2487[#2487] Asynchronous client call never completed if the response handling in `VertxHttpClientHTTPConduit` failed with an `Error`
+
+Before {quarkus-cxf-project-name} 4.0.1, when a client was called asynchronously
+and the handling of the response in `VertxHttpClientHTTPConduit` failed with a `java.lang.Error`,
+such as `NoClassDefFoundError`, `StackOverflowError`, `OutOfMemoryError` or `AssertionError`,
+the caller was never notified.
+The `Future`, `Uni` or `AsyncHandler` of the call did not complete.
+
+Since {quarkus-cxf-project-name} 4.0.1, the `Error` is wrapped in a `java.io.IOException`
+with message `Unable to receive HTTP response from <url>`, in the same way as it is done for synchronous calls.
+The asynchronous call then fails with a `java.util.concurrent.ExecutionException` caused by that `IOException`,
+whose cause is the original `Error`.
+
+Failures that are instances of `java.lang.Exception` are passed to the caller unchanged as before.
+The problem existed since the asynchronous mode was introduced in {quarkus-cxf-project-name} 3.17.0.

@@ -1255,13 +1255,17 @@ public class VertxHttpClientHTTPConduit extends HTTPConduit {
 
                 protected void responseFailedOnWorkerThread(Throwable t) {
                     // on worker thread already
+                    /*
+                     * The fault observers read the failure via message.getContent(Exception.class) and cast it to
+                     * Exception. Hence Errors have to be wrapped, otherwise the cast fails and the caller is never
+                     * notified. We wrap in the same way as Mode.Sync does.
+                     */
+                    final Exception e = t instanceof Exception
+                            ? (Exception) t
+                            : new IOException("Unable to receive HTTP response from " + timeoutSpec.url, t);
                     ((PhaseInterceptorChain) outMessage.getInterceptorChain()).abort();
-                    outMessage.setContent(Exception.class, t);
-                    if (t instanceof Exception) {
-                        outMessage.put(Exception.class, (Exception) t);
-                    } else {
-                        // FIXME: log this special case
-                    }
+                    outMessage.setContent(Exception.class, e);
+                    outMessage.put(Exception.class, e);
                     ((PhaseInterceptorChain) outMessage.getInterceptorChain()).unwind(outMessage);
                     MessageObserver mo = outMessage.getInterceptorChain().getFaultObserver();
                     if (mo == null) {
