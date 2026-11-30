@@ -1,0 +1,94 @@
+= {quarkus-cxf-project-name} 3.40.4 LTS release notes
+
+== Important dependency upgrades
+
+* Quarkus 3.40.0 -> 3.40.2 - https://github.com/quarkusio/quarkus/releases/tag/3.40.1[3.40.1 release notes],
+  link:https://github.com/quarkusio/quarkus/compare/3.40.0+++...+++3.40.2[changelog]
+
+* Apache WSS4J 4.0.2 -> 4.0.3 - https://github.com/apache/ws-wss4j/releases/tag/wss4j-4.0.3[release notes], link:https://github.com/apache/ws-wss4j/compare/wss4j-4.0.2+++...+++wss4j-4.0.3[changelog], fixed CVEs (see the https://ws.apache.org/wss4j/security_advisories.html[Apache WSS4J security advisories] for details):
+** https://www.cve.org/CVERecord?id=CVE-2026-115690[CVE-2026-115690] Replay protection can be bypassed by concurrent copies of a message
+
+* Woodstox 7.2.2 -> 7.3.0 - https://github.com/FasterXML/woodstox/blob/main/release-notes/VERSION[release notes],
+  link:https://github.com/FasterXML/woodstox/compare/woodstox-core-7.2.2+++...+++woodstox-core-7.3.0[changelog]
+* Stax2 API 4.3.0 -> 4.3.2 - link:https://github.com/FasterXML/stax2-api/compare/stax2-api-4.3.0+++...+++stax2-api-4.3.2[changelog]
+
+== Bugfixes
+
+=== https://github.com/quarkiverse/quarkus-cxf/issues/2445[#2445] `proxy-configuration-name = none` made `VertxHttpClientHTTPConduit` connect through a proxy at host `none`
+
+Setting
+`xref:reference/extensions/quarkus-cxf.adoc#quarkus-cxf_quarkus-cxf-client-client-name-proxy-configuration-name[quarkus.cxf.client."client-name".proxy-configuration-name]`
+to `none` is the documented way to make a client ignore the default proxy configuration defined via `quarkus.proxy.*`.
+
+Before {quarkus-cxf-project-name} 3.40.4 and 4.0.0, a client using `VertxHttpClientHTTPConduit` configured that way
+attempted to connect through a proxy at host `none` and port `0`
+and every request failed with `java.net.UnknownHostException: none`.
+Since {quarkus-cxf-project-name} 3.40.4 and 4.0.0, such a client connects to the service directly.
+
+=== https://github.com/quarkiverse/quarkus-cxf/issues/2415[#2415] Late empty acknowledgement could replace the response received via a decoupled endpoint
+
+Before {quarkus-cxf-project-name} 3.40.4 and 4.0.0,
+a client using `VertxHttpClientHTTPConduit` together with a decoupled endpoint,
+such as a WS-ReliableMessaging client,
+could rarely fail with `org.apache.cxf.endpoint.ClientImpl$IllegalEmptyResponseException`
+and the message `Response message did not contain proper response data`.
+That happened when the empty HTTP `202` acknowledgement of the request was processed
+only after the actual response had arrived through the decoupled endpoint.
+Since {quarkus-cxf-project-name} 3.40.4 and 4.0.0, the already received response is preserved regardless of the order
+in which the two arrive.
+
+=== https://github.com/quarkiverse/quarkus-cxf/issues/2394[#2394] `VertxHttpClientHTTPConduit` may pass an empty body to the XML parser on transport or timeout exceptions
+
+Before {quarkus-cxf-project-name} 3.40.4, 3.33.16 and 4.0.0, when reading the response body failed
+due to a transport exception or a receive timeout,
+the client could fail with `Unexpected EOF in prolog` thrown by the XML parser,
+instead of the original exception.
+Since {quarkus-cxf-project-name} 3.40.4, 3.33.16 and 4.0.0,
+the original exception or the receive timeout is propagated to the caller.
+
+=== `quarkus.cxf.client.worker-dispatch-timeout` applied also to waiting for the response
+
+`xref:reference/extensions/quarkus-cxf.adoc#quarkus-cxf_quarkus-cxf-client-worker-dispatch-timeout[quarkus.cxf.client.worker-dispatch-timeout]`
+is documented as a timeout within which a client call issued on Vert.x Event Loop thread
+must start executing on a worker thread.
+
+Before {quarkus-cxf-project-name} 3.40.4, 3.33.16 and 4.0.0, for calls made via `CxfMutinyUtils`,
+the timeout was canceled only when the response arrived.
+Therefore, calls whose responses took longer than the timeout failed,
+even though they were dispatched to a worker thread in time.
+Since {quarkus-cxf-project-name} 3.40.4, 3.33.16 and 4.0.0,
+the timeout is canceled as soon as the call starts executing on a worker thread.
+The time spent waiting for the response is limited only by
+`xref:reference/extensions/quarkus-cxf.adoc#quarkus-cxf_quarkus-cxf-client-client-name-receive-timeout[quarkus.cxf.client."client-name".receive-timeout]`.
+
+=== https://issues.apache.org/jira/browse/WSS-731[WSS-731] Streaming WS-SecurityPolicy `SignedElements` rejected SAML assertions signed through STR-Transform
+
+Since {quarkus-cxf-project-name} xref:release-notes/3.40.2.adoc[3.40.2] and 3.33.14,
+descendant steps (`//`) are rejected in XPath expressions of streaming WS-SecurityPolicy assertions
+and they have to be replaced by simple element paths,
+such as `/soap:Envelope/soap:Header/wsse:Security/saml2:Assertion`.
+
+Before {quarkus-cxf-project-name} 3.40.4, 3.33.16 and 4.0.0, a service having
+`xref:reference/extensions/quarkus-cxf-rt-ws-security.adoc#quarkus-cxf_quarkus-cxf-endpoint-endpoint-path-security-enable-streaming[quarkus.cxf.endpoint."/endpoint-path".security.enable.streaming]`
+set to `true` rejected requests carrying a SAML assertion signed through an STR-Transform reference,
+if its WS-SecurityPolicy required the assertion to be signed through such a simple element path in `SignedElements`.
+The assertion was reported as unsigned to the policy validation, even though it was covered by a valid signature,
+and the policy validation failed with a message ending with `Assertion must be signed`.
+Hence, there was no way to make such a policy work after removing `//` from it.
+
+Since {quarkus-cxf-project-name} 3.40.4, 3.33.16 and 4.0.0, which come with WSS4J 4.0.3, such requests are accepted.
+
+== Documentation improvements
+
+* The new xref:user-guide/advanced-client-topics/asynchronous-client.adoc#clients-with-a-remote-wsdl[Clients with a remote WSDL]
+  section explains why a client with a remote WSDL cannot be created on Vert.x Event Loop thread
+  and how to avoid that (https://github.com/quarkiverse/quarkus-cxf/issues/2448[#2448]).
+* The table of unsupported CXF modules names Quarkus REST as the alternative to CXF JAX-RS.
+* The first chapters of the user guide end with consistent _Further steps_ sections.
+
+Special thanks to https://github.com/rolfedh[@rolfedh] and https://github.com/rhaetor[@rhaetor]
+for their contributions to the documentation.
+
+== Full changelog
+
+https://github.com/quarkiverse/quarkus-cxf/compare/3.40.3+++...+++3.40.4
