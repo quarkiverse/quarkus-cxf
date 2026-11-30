@@ -60,12 +60,22 @@ public interface CxfClientConfig {
     /**
      * The URL of the remote service endpoint this client sends requests to.
      *
+     * Since {quarkus-cxf-project-name} 4.1.0, the URL can alternatively be specified on the injection point of the client
+     * through the `url` attribute of `@io.quarkiverse.cxf.annotation.CXFClient`,
+     * e.g. `+@CXFClient(value = "client-name", url = "https://example.org/hello")+`.
+     * If both this option and the `url` attribute are set, this option takes precedence.
+     * Thus the URL specified in the Java code can be overridden per environment without recompiling the application.
+     * If neither of the two is set, the client fails when it is created.
+     * See
+     * xref:user-guide/advanced-client-topics/client-endpoint-url-defaults.adoc[Client endpoint URL defaults]
+     * for more details.
+     *
      * [NOTE]
      * .Historical note
      * ====
      * Before {quarkus-cxf-project-name} 4.0.0, this option had a default value `+http://localhost:8080/<sei>+`,
      * where `<sei>` was the fully qualified class name of the service endpoint interface in lower case.
-     * Since {quarkus-cxf-project-name} 4.0.0, this option must be specified explicitly.
+     * Since {quarkus-cxf-project-name} 4.0.0, the URL must be specified explicitly.
      * ====
      *
      * @asciidoclet
