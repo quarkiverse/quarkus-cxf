@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -415,22 +416,21 @@ public abstract class CxfClientProducer {
      *
      * @param configKey the client name, such as {@code client-name} in
      *        {@code quarkus.cxf.client."client-name".client-endpoint-url}; never {@code null} or empty
-     * @param config the configuration available under {@code quarkus.cxf.client."configKey"}
+     * @param config the configuration available under {@code quarkus.cxf.client."configKey"}; never {@code null}
      * @since 4.0.0
      */
     public record ClientConfigSelection(String configKey, CxfClientConfig config) {
-        /*
-         * FIXME: (review) AGENTS.md, section Coding: "Clear, unambiguous contracts".
-         * The JavaDoc promises "never null or empty", but nothing enforces it on this public record.
-         * Suggested compact constructor (needs import java.util.Objects):
-         *
-         * public ClientConfigSelection {
-         * Objects.requireNonNull(config, "config");
-         * if (configKey == null || configKey.isEmpty()) {
-         * throw new IllegalArgumentException("configKey must be neither null nor empty");
-         * }
-         * }
+        /**
+         * @throws NullPointerException if {@code config} is {@code null}
+         * @throws IllegalArgumentException if {@code configKey} is {@code null} or empty
+         * @since 4.1.0
          */
+        public ClientConfigSelection {
+            Objects.requireNonNull(config, "config");
+            if (configKey == null || configKey.isEmpty()) {
+                throw new IllegalArgumentException("configKey must be neither null nor empty");
+            }
+        }
     }
 
     public interface ClientFactoryCustomizer {
