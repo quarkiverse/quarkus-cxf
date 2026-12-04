@@ -80,7 +80,7 @@
 
         <slf4j.version>2.0.20</slf4j.version><!-- @sync io.quarkus:quarkus-bom:${quarkus.version} dep:org.slf4j:slf4j-api -->
         <smallrye-certificate-generator.version>1.1.3</smallrye-certificate-generator.version><!-- @sync io.quarkus:quarkus-bom:${quarkus.version} dep:io.smallrye.certs:smallrye-certificate-generator -->
-        <velocity.version>2.4.1</velocity.version><!-- Dependency of wsdl2java -->
+        <velocity.version>2.5</velocity.version><!-- Dependency of wsdl2java -->
         <wsdl4j.version>1.6.3</wsdl4j.version><!-- Manage WSDL4J to make sure that quarkus-cxf-xjc-plugins pulls the right version via cxf-xjc-wsdlextension -->
         <wss4j.version>4.0.3</wss4j.version><!-- We may ocassionally want to use a bugfix version of WSS4J that is newer than the one used by CXF -->
         <xmlschema.version>2.3.3</xmlschema.version><!-- We may ocassionally want to use a bugfix version of xmlschema that is newer than the one delivered by CXF -->
