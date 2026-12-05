@@ -6,6 +6,7 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Logger;
 
@@ -39,6 +40,7 @@ import com.sun.xml.messaging.saaj.soap.impl.SOAPCommentImpl;
 import com.sun.xml.messaging.saaj.soap.impl.SOAPTextImpl;
 
 import io.quarkiverse.cxf.CXFException;
+import io.quarkiverse.cxf.QuarkusNamespacePrefixMapper;
 
 @TargetClass(className = "org.apache.cxf.wsdl.ExtensionClassGenerator")
 final class Target_org_apache_cxf_wsdl_ExtensionClassGenerator {
@@ -403,6 +405,22 @@ final class Target_org_apache_cxf_helpers_DOMUtils {
         return fragment;
     }
 
+}
+
+/**
+ * {@code ClassLoaderProxyService} is listed in CXF's {@code META-INF/cxf/bus-extensions.txt} and therefore registered
+ * for reflection, which makes its methods reachable in the native image,
+ * even though {@code QuarkusBusFactory} replaces it with {@link QuarkusNamespacePrefixMapper#create(Class, Map)}.
+ * Since CXF-9285 (CXF 4.1.10 and 4.2.5), the original method reaches {@code NamespaceClassGenerator},
+ * that references {@code EclipseNamespaceMapper} whose EclipseLink MOXy superclass is not available on Quarkus.
+ */
+@TargetClass(className = "org.apache.cxf.common.spi.ClassLoaderProxyService")
+final class Target_org_apache_cxf_common_spi_ClassLoaderProxyService {
+
+    @Substitute
+    public Object createNamespaceWrapperInstance(Class<?> mcls, Map<String, String> map) {
+        return QuarkusNamespacePrefixMapper.create(mcls, map);
+    }
 }
 
 public class CXFSubstitutions {
