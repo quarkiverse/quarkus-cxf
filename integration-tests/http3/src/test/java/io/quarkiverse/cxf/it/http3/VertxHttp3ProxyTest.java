@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -40,6 +41,9 @@ import io.vertx.core.net.ProxyType;
  * justifies the above mentioned checks in {@code io.quarkiverse.cxf.CXFClientInfo.validateHttp3Destination()}.
  * If this test starts failing after a Vert.x upgrade, then Vert.x has changed the way how it combines HTTP/3 and
  * proxies and the checks in Quarkus CXF should be reviewed and perhaps relaxed or removed.
+ * <p>
+ * The test passes with both Vert.x 5.2.3 delivered by Quarkus 4.0.x and Vert.x 5.2.4 used by Quarkus {@code main},
+ * see {@link #http3OnlyNeverGoesThroughProxy()}.
  */
 @Certificates(baseDir = "target/classes", //
         certificates = @Certificate( //
@@ -56,6 +60,9 @@ public class VertxHttp3ProxyTest {
     private static final String SOAP_REQUEST = "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body>"
             + "<ns2:echo xmlns:ns2=\"urn:protocol-echo\"><body>x</body></ns2:echo>"
             + "</soap:Body></soap:Envelope>";
+
+    /** The message of the failure of an HTTP/3 only request through a proxy with Vert.x 5.2.4+ */
+    private static final String HTTP3_THROUGH_PROXY_REJECTED = "HTTP/3 is not supported through a proxy or a domain socket";
 
     private static Vertx vertx;
     private static HttpServer proxy;
@@ -96,18 +103,34 @@ public class VertxHttp3ProxyTest {
     }
 
     /**
-     * With HTTP/3 as the only version, Vert.x connects to the service directly, thus ignoring the proxy.
+     * With HTTP/3 as the only version, Vert.x never sends the request through the proxy:
+     * <ul>
+     * <li>Vert.x 5.2.3 and older connect to the service directly, thus silently ignoring the proxy.
+     * <li>Vert.x 5.2.4 and newer fail the request, see
+     * <a href="https://github.com/eclipse-vertx/vert.x/commit/b9cae0ebb9ca0e960b5ca44982e9bca6b6e85fd9">Reject HTTP/3
+     * requests through a proxy or to a domain socket</a>.
+     * </ul>
+     * The first alternative can be removed once Quarkus CXF requires a Quarkus version delivering Vert.x 5.2.4 or newer.
      */
     @Test
-    void http3OnlyBypassesProxy() throws Exception {
+    void http3OnlyNeverGoesThroughProxy() throws Exception {
         final HttpClientAgent client = client(List.of(HttpVersion.HTTP_3), true);
         try {
             final int tunnelsBefore = proxyTunnels.get();
             for (int i = 0; i < 3; i++) {
-                assertThat(echo(client, "localhost")).contains("<return>HTTP/3.0:1</return>");
+                final String response;
+                try {
+                    response = echo(client, "localhost");
+                } catch (ExecutionException e) {
+                    /* Vert.x 5.2.4+ */
+                    assertThat(e.getCause()).hasMessage(HTTP3_THROUGH_PROXY_REJECTED);
+                    continue;
+                }
+                /* Vert.x 5.2.3- */
+                assertThat(response).contains("<return>HTTP/3.0:1</return>");
             }
             assertThat(proxyTunnels.get())
-                    .as("Vert.x HttpClient is expected to bypass the proxy when HTTP/3 is the only permitted version")
+                    .as("Vert.x HttpClient is expected not to use the proxy when HTTP/3 is the only permitted version")
                     .isEqualTo(tunnelsBefore);
         } finally {
             await(client.close());
