@@ -283,6 +283,7 @@ cp "$PLATFORM_BOM" bom/pom.xml || exit 2
 # Override bom/pom.xml with the Platform BOM,
 # so that we have the right versions everywhere
 SNAPSHOT_VERSION="$(xmllint --xpath "/*[local-name()=\"project\"]/*[local-name()=\"version\"]/text()" pom.xml)"
+[[ -n "$SNAPSHOT_VERSION" ]] || { echo "Error: could not read the project version from $QUARKUS_CXF_DIR/pom.xml using xmllint."; exit 2; }
 log "SNAPSHOT_VERSION = $SNAPSHOT_VERSION"
 
 log "Copying Platform BOM to bom/pom.xml (second pass)"
@@ -321,6 +322,11 @@ for module in "${supportModules[@]}"; do
       -Dquarkus-enforcer-rules.version=$QUARKUS_ENFORCER_RULES_VERSION \
       $MVN_EXTRA \
       $module
+    MVN_EXIT_CODE=$?
+    if [[ $MVN_EXIT_CODE -ne 0 ]]; then
+      echo "Error: building support module(s) with 'mvn clean install $module' failed with Maven exit code $MVN_EXIT_CODE."
+      exit 2
+    fi
 done
 
 # Exit if prepare-only mode
