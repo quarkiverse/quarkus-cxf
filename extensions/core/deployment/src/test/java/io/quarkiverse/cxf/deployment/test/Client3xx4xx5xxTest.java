@@ -8,10 +8,10 @@ import jakarta.enterprise.inject.Instance;
 import jakarta.jws.WebMethod;
 import jakarta.jws.WebService;
 
-import org.apache.cxf.endpoint.Client;
 import org.apache.cxf.frontend.ClientProxy;
 import org.apache.cxf.transport.http.URLConnectionHTTPConduit;
 import org.assertj.core.api.Assertions;
+import org.assertj.core.api.Assumptions;
 import org.hamcrest.CoreMatchers;
 import org.hamcrest.Matchers;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
@@ -171,26 +171,14 @@ public class Client3xx4xx5xxTest {
 
     @Test
     void wsdlUri200OnEventLoop() throws InterruptedException {
-        final Client client = ClientProxy.getClient(wsdlUri200.get());
-        if (client.getConduit() instanceof URLConnectionHTTPConduit) {
-            /* URLConnectionHTTPConduit is not as picky as VertxHttpClientHTTPConduit */
-            RestAssured.given()
-                    .body("Joe")
-                    .post("http://localhost:8081/vertx/wsdlUri200")
-                    .then()
-                    .statusCode(200)
-                    .body(Matchers.is("Hello Joe"));
-        } else {
-            /* VertxHttpClientHTTPConduit */
-            RestAssured.given()
-                    .body("Joe")
-                    .post("http://localhost:8081/vertx/wsdlUri200")
-                    .then()
-                    .statusCode(500)
-                    .body(CoreMatchers.containsString(
-                            "java.lang.IllegalStateException You have attempted to perform a blocking service method call on Vert.x event loop thread with CXF client wsdlUri200."));
-        }
-
+        assumeNotUrlConnectionConduit(wsdlUri200.get());
+        RestAssured.given()
+                .body("Joe")
+                .post("http://localhost:8081/vertx/wsdlUri200")
+                .then()
+                .statusCode(500)
+                .body(CoreMatchers.containsString(
+                        "java.lang.IllegalStateException You have attempted to perform a blocking service method call on Vert.x event loop thread with CXF client wsdlUri200."));
     }
 
     @Test
@@ -206,28 +194,14 @@ public class Client3xx4xx5xxTest {
 
     @Test
     void endpointUri404OnEventLoop() throws InterruptedException {
-        final Client client = ClientProxy.getClient(endpointUri404.get());
-        if (client.getConduit() instanceof URLConnectionHTTPConduit) {
-            /* URLConnectionHTTPConduit is not as picky as VertxHttpClientHTTPConduit */
-            RestAssured.given()
-                    .body("Joe")
-                    .post("http://localhost:8081/vertx/endpointUri404")
-                    .then()
-                    .statusCode(500)
-                    .body(CoreMatchers.containsString(
-                            "org.apache.cxf.transport.http.HTTPException HTTP response '404: Not Found' when communicating with http://localhost:8081/services/no-such-service"));
-        } else {
-            /* VertxHttpClientHTTPConduit */
-            RestAssured.given()
-                    .body("Joe")
-                    .post("http://localhost:8081/vertx/endpointUri404")
-                    .then()
-                    .statusCode(500)
-                    .body(CoreMatchers.containsString(
-                            "java.lang.IllegalStateException You have attempted to perform a blocking service method call on Vert.x event loop thread with CXF client endpointUri404."));
-
-        }
-
+        assumeNotUrlConnectionConduit(endpointUri404.get());
+        RestAssured.given()
+                .body("Joe")
+                .post("http://localhost:8081/vertx/endpointUri404")
+                .then()
+                .statusCode(500)
+                .body(CoreMatchers.containsString(
+                        "java.lang.IllegalStateException You have attempted to perform a blocking service method call on Vert.x event loop thread with CXF client endpointUri404."));
     }
 
     @Test
@@ -238,6 +212,17 @@ public class Client3xx4xx5xxTest {
                 .then()
                 .statusCode(200)
                 .body(Matchers.is("Hello Single request body"));
+    }
+
+    /**
+     * {@link URLConnectionHTTPConduit} does not reject blocking calls on a Vert.x event loop thread.
+     * Such a call targeting the application's own HTTP server deadlocks
+     * whenever the JDK reuses a kept-alive connection served by the very same (blocked) event loop.
+     * Hence we cannot test that reliably.
+     */
+    private static void assumeNotUrlConnectionConduit(HelloService service) {
+        Assumptions.assumeThat(ClientProxy.getClient(service).getConduit())
+                .isNotInstanceOf(URLConnectionHTTPConduit.class);
     }
 
     private static Throwable rootCause(Exception e) {
