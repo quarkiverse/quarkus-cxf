@@ -25,7 +25,25 @@ public class CxfClientProducerFindServiceNameTest {
                     <wsdl:port name="HelloSoap12Port" binding="tns:HelloBinding12"/>
                 </wsdl:service>
                 """);
-        Assertions.assertThat(find(definition, null, null)).isEqualTo(new QName(NS, "HelloService"));
+        Assertions.assertThat(find(definition, null, null).service()).isEqualTo(new QName(NS, "HelloService"));
+        /* Two matching ports: the choice of the endpoint is left to CXF */
+        Assertions.assertThat(find(definition, null, null).endpoint()).isNull();
+        /* endpoint-name selects one of them */
+        Assertions.assertThat(find(definition, null, "HelloSoap12Port").endpoint())
+                .isEqualTo(new QName(NS, "HelloSoap12Port"));
+    }
+
+    @Test
+    void singlePortIsTheEndpoint() throws WSDLException {
+        final Definition definition = wsdl("""
+                <wsdl:service name="HelloServiceImplService">
+                    <wsdl:port name="HelloServiceImplPort" binding="tns:HelloBinding"/>
+                    <wsdl:port name="OtherPort" binding="tns:OtherBinding"/>
+                </wsdl:service>
+                """);
+        final CxfClientProducer.ServiceAndEndpoint result = find(definition, null, null);
+        Assertions.assertThat(result.service()).isEqualTo(new QName(NS, "HelloServiceImplService"));
+        Assertions.assertThat(result.endpoint()).isEqualTo(new QName(NS, "HelloServiceImplPort"));
     }
 
     @Test
@@ -38,14 +56,16 @@ public class CxfClientProducerFindServiceNameTest {
                     <wsdl:port name="HelloPort" binding="tns:HelloBinding"/>
                 </wsdl:service>
                 """);
-        Assertions.assertThat(find(definition, null, null)).isEqualTo(new QName(NS, "HelloService"));
+        Assertions.assertThat(find(definition, null, null).service()).isEqualTo(new QName(NS, "HelloService"));
     }
 
     @Test
     void endpointNameSelectsService() throws WSDLException {
         final Definition definition = ambiguous();
-        Assertions.assertThat(find(definition, null, "BetaPort")).isEqualTo(new QName(NS, "BetaService"));
-        Assertions.assertThat(find(definition, NS, "AlphaPort")).isEqualTo(new QName(NS, "AlphaService"));
+        Assertions.assertThat(find(definition, null, "BetaPort").service()).isEqualTo(new QName(NS, "BetaService"));
+        /* The endpoint name is qualified by the namespace of the service even if endpoint-namespace is not set */
+        Assertions.assertThat(find(definition, null, "BetaPort").endpoint()).isEqualTo(new QName(NS, "BetaPort"));
+        Assertions.assertThat(find(definition, NS, "AlphaPort").service()).isEqualTo(new QName(NS, "AlphaService"));
     }
 
     @Test
@@ -113,7 +133,8 @@ public class CxfClientProducerFindServiceNameTest {
                 .hasMessageContaining("@WebService annotation on org.acme.HelloService");
     }
 
-    private static QName find(Definition definition, String endpointNamespace, String endpointName) {
+    private static CxfClientProducer.ServiceAndEndpoint find(Definition definition, String endpointNamespace,
+            String endpointName) {
         return CxfClientProducer.findServiceName(definition, HELLO_PORT_TYPE, endpointNamespace, endpointName,
                 "test.wsdl", "myClient", "org.acme.HelloService");
     }

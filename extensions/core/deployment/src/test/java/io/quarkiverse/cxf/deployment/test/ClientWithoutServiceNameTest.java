@@ -1,12 +1,17 @@
 package io.quarkiverse.cxf.deployment.test;
 
+import java.util.List;
+import java.util.logging.LogRecord;
+
 import javax.xml.namespace.QName;
 
+import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.jws.WebMethod;
 import jakarta.jws.WebService;
 
 import org.apache.cxf.frontend.ClientProxy;
+import org.apache.cxf.jaxws.JaxWsProxyFactoryBean;
 import org.apache.cxf.transport.http.HTTPException;
 import org.assertj.core.api.Assertions;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
@@ -14,6 +19,8 @@ import org.jboss.shrinkwrap.api.spec.JavaArchive;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import io.quarkiverse.cxf.CXFClientInfo;
+import io.quarkiverse.cxf.CxfClientProducer.ClientFactoryCustomizer;
 import io.quarkiverse.cxf.annotation.CXFClient;
 import io.quarkiverse.cxf.deployment.test.otherns.HelloServiceOtherNamespaceImpl;
 import io.quarkus.test.QuarkusExtensionTest;
@@ -35,12 +42,18 @@ public class ClientWithoutServiceNameTest {
         return ClientProxy.getClient(client).getEndpoint().getService().getName();
     }
 
+    private static QName endpointName(HelloService client) {
+        return ClientProxy.getClient(client).getEndpoint().getEndpointInfo().getName();
+    }
+
     @RegisterExtension
     public static final QuarkusExtensionTest test = new QuarkusExtensionTest()
             .setArchiveProducer(() -> ShrinkWrap.create(JavaArchive.class)
-                    .addClasses(HelloService.class, HelloServiceImpl.class, HelloServiceOtherNamespaceImpl.class)
+                    .addClasses(HelloService.class, HelloServiceImpl.class, HelloServiceOtherNamespaceImpl.class,
+                            EndpointNameCustomizer.class)
                     .addAsResource("client-without-service-name/ambiguous.wsdl")
-                    .addAsResource("client-without-service-name/no-match.wsdl"))
+                    .addAsResource("client-without-service-name/no-match.wsdl")
+                    .addAsResource("client-without-service-name/two-ports.wsdl"))
 
             /* Services */
             .overrideConfigKey("quarkus.cxf.endpoint.\"/hello\".implementor", HelloServiceImpl.class.getName())
@@ -73,13 +86,42 @@ public class ClientWithoutServiceNameTest {
                     "client-without-service-name/ambiguous.wsdl")
             .overrideConfigKey("quarkus.cxf.client.ambiguousWithEndpointName.endpoint-name", "BetaPort")
 
+            /* Two services bound to the HelloService port type, a fully qualified endpoint name selects one of them */
+            .overrideConfigKey("quarkus.cxf.client.qualifiedEndpointName.client-endpoint-url",
+                    "http://localhost:8081/services/hello")
+            .overrideConfigKey("quarkus.cxf.client.qualifiedEndpointName.wsdl",
+                    "client-without-service-name/ambiguous.wsdl")
+            .overrideConfigKey("quarkus.cxf.client.qualifiedEndpointName.endpoint-name", "AlphaPort")
+            .overrideConfigKey("quarkus.cxf.client.qualifiedEndpointName.endpoint-namespace", NS)
+
+            /*
+             * endpoint-name selects FirstPort, but EndpointNameCustomizer sets SecondPort as the endpoint name,
+             * which must not be overridden by the port found in the WSDL
+             */
+            .overrideConfigKey("quarkus.cxf.client.customizedEndpointName.client-endpoint-url",
+                    "http://localhost:8081/services/hello")
+            .overrideConfigKey("quarkus.cxf.client.customizedEndpointName.wsdl",
+                    "client-without-service-name/two-ports.wsdl")
+            .overrideConfigKey("quarkus.cxf.client.customizedEndpointName.endpoint-name", "FirstPort")
+
             /* No service bound to the HelloService port type */
             .overrideConfigKey("quarkus.cxf.client.noMatch.client-endpoint-url", "http://localhost:8081/services/hello")
             .overrideConfigKey("quarkus.cxf.client.noMatch.wsdl", "client-without-service-name/no-match.wsdl")
 
             /* The WSDL cannot be fetched */
             .overrideConfigKey("quarkus.cxf.client.wsdl404.client-endpoint-url", "http://localhost:8081/services/hello")
-            .overrideConfigKey("quarkus.cxf.client.wsdl404.wsdl", "http://localhost:8081/services/no-such-service?wsdl");
+            .overrideConfigKey("quarkus.cxf.client.wsdl404.wsdl", "http://localhost:8081/services/no-such-service?wsdl")
+
+            /*
+             * The port found in the WSDL is passed to CXF as the endpoint name, so CXF does not need to guess it
+             * and does not warn. See https://github.com/quarkiverse/quarkus-cxf/issues/2494
+             */
+            .setLogRecordPredicate(
+                    r -> r.getLoggerName().startsWith("org.apache.cxf.frontend.AbstractWSDLBasedEndpointFactory"))
+            .assertLogRecords(records -> {
+                final List<String> messages = records.stream().map(LogRecord::getMessage).toList();
+                Assertions.assertThat(messages).noneMatch(m -> m.contains("Could not find endpoint/port"));
+            });
 
     /* Use Instance to avoid greedy initialization */
     @CXFClient("liveWsdl")
@@ -97,6 +139,12 @@ public class ClientWithoutServiceNameTest {
     @CXFClient("ambiguousWithEndpointName")
     Instance<HelloService> ambiguousWithEndpointName;
 
+    @CXFClient("qualifiedEndpointName")
+    Instance<HelloService> qualifiedEndpointName;
+
+    @CXFClient("customizedEndpointName")
+    Instance<HelloService> customizedEndpointName;
+
     @CXFClient("noMatch")
     Instance<HelloService> noMatch;
 
@@ -109,6 +157,7 @@ public class ClientWithoutServiceNameTest {
         Assertions.assertThat(client.hello("foo")).isEqualTo("Hello foo");
         Assertions.assertThat(serviceName(client))
                 .isEqualTo(new QName(NS, "ClientWithoutServiceNameTest$HelloService"));
+        Assertions.assertThat(endpointName(client)).isEqualTo(new QName(NS, "HelloServiceImplPort"));
     }
 
     @Test
@@ -121,6 +170,7 @@ public class ClientWithoutServiceNameTest {
         final HelloService client = otherNamespace.get();
         Assertions.assertThat(client.hello("foo")).isEqualTo("Hello from other namespace foo");
         Assertions.assertThat(serviceName(client).getNamespaceURI()).isEqualTo(OTHER_NS);
+        Assertions.assertThat(endpointName(client)).isEqualTo(new QName(OTHER_NS, "HelloServiceOtherNamespaceImplPort"));
     }
 
     @Test
@@ -144,6 +194,24 @@ public class ClientWithoutServiceNameTest {
         final HelloService client = ambiguousWithEndpointName.get();
         Assertions.assertThat(client.hello("foo")).isEqualTo("Hello foo");
         Assertions.assertThat(serviceName(client)).isEqualTo(new QName(NS, "BetaService"));
+        /* endpoint-namespace is not set, the namespace is taken from the service found in the WSDL */
+        Assertions.assertThat(endpointName(client)).isEqualTo(new QName(NS, "BetaPort"));
+    }
+
+    @Test
+    void qualifiedEndpointName() {
+        final HelloService client = qualifiedEndpointName.get();
+        Assertions.assertThat(client.hello("foo")).isEqualTo("Hello foo");
+        Assertions.assertThat(serviceName(client)).isEqualTo(new QName(NS, "AlphaService"));
+        Assertions.assertThat(endpointName(client)).isEqualTo(new QName(NS, "AlphaPort"));
+    }
+
+    @Test
+    void customizedEndpointName() {
+        final HelloService client = customizedEndpointName.get();
+        Assertions.assertThat(client.hello("foo")).isEqualTo("Hello foo");
+        Assertions.assertThat(serviceName(client)).isEqualTo(new QName(NS, "TwoPortsService"));
+        Assertions.assertThat(endpointName(client)).isEqualTo(new QName(NS, "SecondPort"));
     }
 
     @Test
@@ -181,6 +249,20 @@ public class ClientWithoutServiceNameTest {
         @Override
         public String hello(String person) {
             return "Hello " + person;
+        }
+    }
+
+    /**
+     * Sets an endpoint name for the {@code customizedEndpointName} client only.
+     */
+    @ApplicationScoped
+    public static class EndpointNameCustomizer implements ClientFactoryCustomizer {
+
+        @Override
+        public void customize(CXFClientInfo cxfClientInfo, JaxWsProxyFactoryBean factory) {
+            if ("customizedEndpointName".equals(cxfClientInfo.getConfigKey())) {
+                factory.setEndpointName(new QName(NS, "SecondPort"));
+            }
         }
     }
 
