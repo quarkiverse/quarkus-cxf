@@ -172,8 +172,11 @@ public abstract class CxfClientProducer {
             LOGGER.debugf("using servicename {%s}%s", cxfClientInfo.getWsNamespace(), cxfClientInfo.getWsName());
             factory.setServiceName(new QName(cxfClientInfo.getWsNamespace(), cxfClientInfo.getWsName()));
         }
-        if (cxfClientInfo.getEpName() != null) {
-            factory.setEndpointName(new QName(cxfClientInfo.getEpNamespace(), cxfClientInfo.getEpName()));
+        final QName configuredEndpointName = cxfClientInfo.getEpName() != null
+                ? new QName(cxfClientInfo.getEpNamespace(), cxfClientInfo.getEpName())
+                : null;
+        if (configuredEndpointName != null) {
+            factory.setEndpointName(configuredEndpointName);
         }
         factory.setAddress(cxfClientInfo.getEndpointAddress());
         if (cxfClientInfo.getSoapBinding() != null) {
@@ -245,8 +248,22 @@ public abstract class CxfClientProducer {
              * We do not override the service name possibly set by a ClientFactoryCustomizer
              */
             if (lookUpServiceNameInWsdl && factory.getServiceFactory().getServiceQName(false) == null) {
-                factory.setServiceName(lookUpServiceName(bus, wsdlUrl, quarkusClientFactoryBean, cxfClientInfo,
-                        clientString, sei));
+                final ServiceAndEndpoint found = lookUpServiceName(bus, wsdlUrl, quarkusClientFactoryBean,
+                        cxfClientInfo, clientString, sei);
+                factory.setServiceName(found.service());
+                /*
+                 * Pass the port found in the WSDL as the endpoint name, so that CXF does not have to guess it.
+                 * See https://github.com/quarkiverse/quarkus-cxf/issues/2494
+                 * If endpoint-name is set, the found port always has the configured name, but it is qualified by the
+                 * namespace of the service found in the WSDL.
+                 * We do not override an endpoint name possibly set by a ClientFactoryCustomizer.
+                 * getEndpointName() has no side effects.
+                 */
+                if (found.endpoint() != null
+                        && Objects.equals(factory.getEndpointName(), configuredEndpointName)) {
+                    LOGGER.debugf("using endpoint name %s found in %s", found.endpoint(), wsdlUrl);
+                    factory.setEndpointName(found.endpoint());
+                }
             }
 
             LOGGER.debug("cxf client loaded for " + sei);
@@ -267,13 +284,23 @@ public abstract class CxfClientProducer {
     }
 
     /**
-     * Look up the name of the WSDL service having a port bound to the port type of the given SEI.
+     * The result of a WSDL service lookup.
      *
-     * @return the name of the service to use
+     * @param service the name of the found service
+     * @param endpoint the name of the only port of {@link #service} matching the lookup criteria, qualified by the
+     *        namespace of the service; {@code null} if several ports match, e.g. a SOAP 1.1 and a SOAP 1.2 one
+     */
+    record ServiceAndEndpoint(QName service, QName endpoint) {
+    }
+
+    /**
+     * Look up the WSDL service having a port bound to the port type of the given SEI.
+     *
+     * @return the service to use and possibly the endpoint
      * @throws RuntimeException if the WSDL cannot be loaded
      * @throws IllegalStateException if the WSDL contains no such service or multiple such services
      */
-    private static QName lookUpServiceName(
+    private static ServiceAndEndpoint lookUpServiceName(
             Bus bus,
             String wsdlUrl,
             QuarkusClientFactoryBean clientFactoryBean,
@@ -292,7 +319,7 @@ public abstract class CxfClientProducer {
         final QName portTypeName = ((JaxWsServiceFactoryBean) clientFactoryBean.getServiceFactory())
                 .getJaxWsImplementorInfo()
                 .getInterfaceName();
-        final QName result = findServiceName(
+        final ServiceAndEndpoint result = findServiceName(
                 definition,
                 portTypeName,
                 cxfClientInfo.getEpNamespace(),
@@ -300,7 +327,7 @@ public abstract class CxfClientProducer {
                 wsdlUrl,
                 cxfClientInfo.getConfigKey(),
                 sei);
-        LOGGER.debugf("using servicename %s found in %s by port type %s", result, wsdlUrl, portTypeName);
+        LOGGER.debugf("using servicename %s found in %s by port type %s", result.service(), wsdlUrl, portTypeName);
         return result;
     }
 
@@ -316,10 +343,10 @@ public abstract class CxfClientProducer {
      * @param wsdlUrl the location of the {@code definition}, used in exception messages
      * @param configKey the client name or {@code null}, used in exception messages
      * @param sei the class name of the client's SEI, used in exception messages
-     * @return the name of the found service
+     * @return the found service and, if exactly one of its ports matches, also that port as the endpoint name
      * @throws IllegalStateException if there is no such service or if there are multiple ones
      */
-    static QName findServiceName(
+    static ServiceAndEndpoint findServiceName(
             Definition definition,
             QName portTypeName,
             String endpointNamespace,
@@ -333,19 +360,28 @@ public abstract class CxfClientProducer {
                 : " named " + (endpointNamespace == null || endpointNamespace.isEmpty()
                         ? endpointName
                         : new QName(endpointNamespace, endpointName).toString());
-        QName result = null;
+        ServiceAndEndpoint result = null;
         for (Object s : definition.getAllServices().values()) {
             final Service service = (Service) s;
-            if (hasPort(service, portTypeName, endpointNamespace, endpointName)) {
-                final QName serviceName = service.getQName();
-                if (result != null && !result.equals(serviceName)) {
+            final QName serviceName = service.getQName();
+            for (Object p : service.getPorts().values()) {
+                final Port port = (Port) p;
+                if (!matches(service, port, portTypeName, endpointNamespace, endpointName)) {
+                    continue;
+                }
+                if (result == null) {
+                    result = new ServiceAndEndpoint(serviceName,
+                            new QName(serviceName.getNamespaceURI(), port.getName()));
+                } else if (!result.service().equals(serviceName)) {
                     throw new IllegalStateException("Cannot determine the WSDL service for " + clientKey
                             + " because the WSDL " + wsdlUrl + " contains multiple services having a port of type "
-                            + portTypeName + portFilter + ", such as " + result + " and " + serviceName
+                            + portTypeName + portFilter + ", such as " + result.service() + " and " + serviceName
                             + ". Set " + clientKey + ".endpoint-name (and " + clientKey
                             + ".endpoint-namespace if needed) to the name of the port you want to use.");
+                } else {
+                    /* Several matching ports of one service, e.g. SOAP 1.1 and SOAP 1.2: leave the choice to CXF */
+                    result = new ServiceAndEndpoint(serviceName, null);
                 }
-                result = serviceName;
             }
         }
         if (result == null) {
@@ -377,14 +413,10 @@ public abstract class CxfClientProducer {
         final List<String> result = new ArrayList<>();
         for (Object s : definition.getAllServices().values()) {
             final Service service = (Service) s;
-            if (hasPort(service, portTypeName, null, null)) {
-                for (Object p : service.getPorts().values()) {
-                    final Port port = (Port) p;
-                    final Binding binding = port.getBinding();
-                    final PortType portType = binding != null ? binding.getPortType() : null;
-                    if (portType != null && portTypeName.equals(portType.getQName())) {
-                        result.add(new QName(service.getQName().getNamespaceURI(), port.getName()).toString());
-                    }
+            for (Object p : service.getPorts().values()) {
+                final Port port = (Port) p;
+                if (matches(service, port, portTypeName, null, null)) {
+                    result.add(new QName(service.getQName().getNamespaceURI(), port.getName()).toString());
                 }
             }
         }
@@ -392,22 +424,21 @@ public abstract class CxfClientProducer {
         return result;
     }
 
-    private static boolean hasPort(Service service, QName portTypeName, String endpointNamespace, String endpointName) {
-        for (Object p : service.getPorts().values()) {
-            final Port port = (Port) p;
-            if (endpointName != null
-                    && (!endpointName.equals(port.getName())
-                            || (endpointNamespace != null && !endpointNamespace.isEmpty()
-                                    && !endpointNamespace.equals(service.getQName().getNamespaceURI())))) {
-                continue;
-            }
-            final Binding binding = port.getBinding();
-            final PortType portType = binding != null ? binding.getPortType() : null;
-            if (portType != null && portTypeName.equals(portType.getQName())) {
-                return true;
-            }
+    /**
+     * @return {@code true} if the given {@code port} of the given {@code service} is bound to {@code portTypeName}
+     *         and, if {@code endpointName} is set, has that name
+     */
+    private static boolean matches(Service service, Port port, QName portTypeName, String endpointNamespace,
+            String endpointName) {
+        if (endpointName != null
+                && (!endpointName.equals(port.getName())
+                        || (endpointNamespace != null && !endpointNamespace.isEmpty()
+                                && !endpointNamespace.equals(service.getQName().getNamespaceURI())))) {
+            return false;
         }
-        return false;
+        final Binding binding = port.getBinding();
+        final PortType portType = binding != null ? binding.getPortType() : null;
+        return portType != null && portTypeName.equals(portType.getQName());
     }
 
     private static AuthorizationPolicy authorizationPolicy(Auth authorization) {
