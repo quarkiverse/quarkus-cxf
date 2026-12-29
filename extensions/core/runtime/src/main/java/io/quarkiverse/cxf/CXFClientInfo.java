@@ -21,7 +21,6 @@ import org.jboss.logging.Logger;
 
 import io.quarkiverse.cxf.CxfClientConfig.Auth;
 import io.quarkiverse.cxf.CxfClientConfig.VertxConfig;
-import io.quarkiverse.cxf.CxfConfig.CxfGlobalClientConfig;
 import io.quarkiverse.cxf.CxfConfig.RetransmitCacheConfig;
 import io.quarkiverse.cxf.vertx.http.client.HttpClientPool.HttpClientPoolRecorder;
 import io.quarkiverse.cxf.vertx.http.client.QuicSupport;
@@ -32,6 +31,7 @@ import io.quarkus.proxy.ProxyConfigurationRegistry;
 import io.quarkus.proxy.ProxyType;
 import io.quarkus.tls.TlsConfiguration;
 import io.quarkus.tls.TlsConfigurationRegistry;
+import io.quarkus.tls.runtime.config.TlsConfig;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpVersion;
 
@@ -208,6 +208,12 @@ public class CXFClientInfo {
 
     private final String tlsConfigurationName;
 
+    /**
+     * The name of the TLS configuration actually used by this client: either {@link #tlsConfigurationName}
+     * or {@code quarkus.cxf.client.tls-configuration-name} if the former is {@code null}; never {@code null}.
+     */
+    private final String effectiveTlsConfigurationName;
+
     private final TlsConfiguration tlsConfiguration;
 
     private final String hostnameVerifier;
@@ -286,7 +292,10 @@ public class CXFClientInfo {
         this.proxyConfiguration = registry.get(config.proxyConfigurationName()).orElse(null);
         this.proxiedHosts = ProxyConfigurationUtils.proxiedHosts(proxyConfiguration);
         this.tlsConfigurationName = config.tlsConfigurationName().orElse(null);
-        this.tlsConfiguration = tlsConfiguration(vertx, cxfConfig.client(), config, configKey);
+        this.effectiveTlsConfigurationName = tlsConfigurationName != null
+                ? tlsConfigurationName
+                : cxfConfig.client().tlsConfigurationName();
+        this.tlsConfiguration = tlsConfiguration(effectiveTlsConfigurationName);
         this.hostnameVerifier = config.hostnameVerifier().orElse(null);
         this.schemaValidationEnabledFor = config.schemaValidationEnabledFor().orElse(null);
         this.workerDispatchTimeout = cxfConfig.client().workerDispatchTimeout();
@@ -325,8 +334,8 @@ public class CXFClientInfo {
         if (configured.isEmpty()) {
             return List.of();
         }
-        final String key = "quarkus.cxf.client." + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(configKey);
         if (!"auto".equals(config.version())) {
+            final String key = "quarkus.cxf.client." + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(configKey);
             throw new IllegalArgumentException(key + ".vertx.http-versions cannot be combined with " + key
                     + ".version = " + config.version() + "; leave version at auto");
         }
@@ -334,6 +343,7 @@ public class CXFClientInfo {
         final String value = configured.get().stream().map(String::trim).collect(Collectors.joining(","));
         final List<HttpVersion> versions = SUPPORTED_HTTP_VERSIONS.get(value);
         if (versions == null) {
+            final String key = "quarkus.cxf.client." + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(configKey);
             throw new IllegalArgumentException("Unsupported " + key + ".vertx.http-versions = " + value
                     + "; supported values are "
                     + SUPPORTED_HTTP_VERSIONS.keySet().stream().collect(Collectors.joining("', '", "'", "'")));
@@ -465,28 +475,22 @@ public class CXFClientInfo {
         return uri.getScheme() + "://" + uri.getHost() + (port >= 0 ? ":" + port : "");
     }
 
-    static TlsConfiguration tlsConfiguration(Vertx vertx, CxfGlobalClientConfig globalConfig, CxfClientConfig config,
-            String configKey) {
+    static TlsConfiguration tlsConfiguration(String tlsConfigurationName) {
         final TlsConfigurationRegistry tlsRegistry = Arc.container().select(TlsConfigurationRegistry.class).get();
-        final Optional<String> maybeTlsConfigName = config.tlsConfigurationName();
-        if (maybeTlsConfigName.isEmpty()) {
-            /* use global client tls configuration */
-            Optional<TlsConfiguration> maybeTlsConfig = tlsRegistry.get(globalConfig.tlsConfigurationName());
-            if (maybeTlsConfig.isPresent()) {
-                return maybeTlsConfig.get();
-            } else {
-                throw new IllegalStateException(
-                        "No such TLS configuration quarkus.tls." + globalConfig.tlsConfigurationName());
-            }
-        } else {
-            /* tls-configuration-name is set */
-            Optional<TlsConfiguration> maybeTlsConfig = tlsRegistry.get(maybeTlsConfigName.get());
-            if (maybeTlsConfig.isPresent()) {
-                return maybeTlsConfig.get();
-            } else {
-                throw new IllegalStateException("No such TLS configuration quarkus.tls." + maybeTlsConfigName.get());
-            }
-        }
+        return tlsRegistry.get(tlsConfigurationName)
+                .orElseThrow(() -> new IllegalStateException("No such TLS configuration "
+                        + tlsConfigurationKey(tlsConfigurationName)));
+    }
+
+    /**
+     * @param tlsConfigurationName the name of a TLS configuration
+     * @return {@code quarkus.tls} for {@link TlsConfig#DEFAULT_NAME}, otherwise {@code quarkus.tls."name"} with the
+     *         name quoted if needed; used only in log and exception messages
+     */
+    static String tlsConfigurationKey(String tlsConfigurationName) {
+        return TlsConfig.DEFAULT_NAME.equals(tlsConfigurationName)
+                ? "quarkus.tls"
+                : "quarkus.tls." + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(tlsConfigurationName);
     }
 
     public String getHostnameVerifier() {
@@ -696,6 +700,15 @@ public class CXFClientInfo {
 
     public String getTlsConfigurationName() {
         return tlsConfigurationName;
+    }
+
+    /**
+     * @return the name of the TLS configuration actually used by this client, i.e. the value of
+     *         {@code quarkus.cxf.client."client-name".tls-configuration-name} if set, otherwise the value of
+     *         {@code quarkus.cxf.client.tls-configuration-name}; never {@code null}
+     */
+    String getEffectiveTlsConfigurationName() {
+        return effectiveTlsConfigurationName;
     }
 
     public TlsConfiguration getTlsConfiguration() {

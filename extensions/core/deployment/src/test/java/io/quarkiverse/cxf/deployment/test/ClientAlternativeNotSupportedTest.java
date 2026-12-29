@@ -17,14 +17,15 @@ public class ClientAlternativeNotSupportedTest {
     @RegisterExtension
     static final QuarkusExtensionTest test = new QuarkusExtensionTest()
             .setArchiveProducer(() -> ShrinkWrap.create(JavaArchive.class))
-            .overrideConfigKey("quarkus.cxf.client.foo.alternative", "false")
+            /* A client name containing a period has to be quoted in the configuration keys */
+            .overrideConfigKey("quarkus.cxf.client.\"foo.1\".alternative", "false")
             .overrideConfigKey("quarkus.cxf.client.bar.alternative", "true")
             .overrideConfigKey("quarkus.cxf.client.baz.client-endpoint-url", "http://localhost:8081/services/baz")
             .assertException(
                     t -> Assertions.assertThat(t).isInstanceOf(IllegalStateException.class)
                             .hasMessage(
                                     "quarkus.cxf.client.\"client-name\".alternative is not supported since Quarkus CXF 4.0.0,"
-                                            + " but found quarkus.cxf.client.\"bar\".alternative, quarkus.cxf.client.\"foo\".alternative;"
+                                            + " but found quarkus.cxf.client.bar.alternative, quarkus.cxf.client.\"foo.1\".alternative;"
                                             + " remove it and either inject the client using an explicit client name,"
                                             + " e.g. @CXFClient(\"client-name\"), or make sure that there is only one"
                                             + " quarkus.cxf.client.\"client-name\" having service-interface set to the service"

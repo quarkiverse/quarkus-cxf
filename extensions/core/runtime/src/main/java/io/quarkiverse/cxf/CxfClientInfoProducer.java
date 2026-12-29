@@ -35,13 +35,15 @@ public class CxfClientInfoProducer extends CxfClientProducer {
         final ClientFixedConfig fixedClientConfig = fixedConfig.clients().get(key);
         if (fixedClientConfig == null) {
             throw new IllegalStateException(
-                    "Could not find quarkus.cxf.client." + key + ".service-interface in application configuration for @"
+                    "Could not find quarkus.cxf.client." + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(key)
+                            + ".service-interface in application configuration for @"
                             + CXFClient.class.getSimpleName() + "(\"" + key + "\")");
         }
         final Optional<String> serviceInterface = fixedClientConfig.serviceInterface();
         if (serviceInterface.isEmpty()) {
             throw new IllegalStateException(
-                    "Could not find quarkus.cxf.client." + key + ".service-interface in application configuration for @"
+                    "Could not find quarkus.cxf.client." + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(key)
+                            + ".service-interface in application configuration for @"
                             + CXFClient.class.getSimpleName() + "(\"" + key + "\")");
         }
         final CXFClientData meta = Arc.container().<CXFClientData> instance(serviceInterface.get()).get();

@@ -354,7 +354,6 @@ public abstract class CxfClientProducer {
             String wsdlUrl,
             String configKey,
             String sei) {
-        final String clientKey = "quarkus.cxf.client.\"" + (configKey != null ? configKey : "client-name") + "\"";
         final String portFilter = endpointName == null
                 ? ""
                 : " named " + (endpointNamespace == null || endpointNamespace.isEmpty()
@@ -373,6 +372,7 @@ public abstract class CxfClientProducer {
                     result = new ServiceAndEndpoint(serviceName,
                             new QName(serviceName.getNamespaceURI(), port.getName()));
                 } else if (!result.service().equals(serviceName)) {
+                    final String clientKey = clientKey(configKey);
                     throw new IllegalStateException("Cannot determine the WSDL service for " + clientKey
                             + " because the WSDL " + wsdlUrl + " contains multiple services having a port of type "
                             + portTypeName + portFilter + ", such as " + result.service() + " and " + serviceName
@@ -385,6 +385,7 @@ public abstract class CxfClientProducer {
             }
         }
         if (result == null) {
+            final String clientKey = clientKey(configKey);
             final List<String> portsOfPortType = endpointName == null
                     ? List.of()
                     : portsBoundTo(definition, portTypeName);
@@ -403,6 +404,14 @@ public abstract class CxfClientProducer {
                     + sei + " match one of them.");
         }
         return result;
+    }
+
+    /*
+     * Computed only on the failure paths of findServiceName()
+     */
+    private static String clientKey(String configKey) {
+        return "quarkus.cxf.client."
+                + (configKey != null ? QuarkusCxfUtils.quoteCongurationKeyIfNeeded(configKey) : "\"client-name\"");
     }
 
     /**
@@ -572,7 +581,9 @@ public abstract class CxfClientProducer {
             default:
                 throw new IllegalStateException("quarkus.cxf.client.\"client-name\".service-interface = " + sei
                         + " expected once, but found " + keylist.size() + " times in "
-                        + keylist.stream().map(k -> "quarkus.cxf.client.\"" + k + "\".service-interface")
+                        + keylist.stream()
+                                .map(k -> "quarkus.cxf.client." + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(k)
+                                        + ".service-interface")
                                 .collect(Collectors.joining(", "))
                         + "; either inject the client using an explicit client name, e.g. @CXFClient(\"client-name\"),"
                         + " or keep that service-interface only in one of those configurations");

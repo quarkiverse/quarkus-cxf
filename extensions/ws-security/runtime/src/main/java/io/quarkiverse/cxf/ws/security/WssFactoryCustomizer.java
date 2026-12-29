@@ -21,6 +21,7 @@ import io.quarkiverse.cxf.CXFClientInfo;
 import io.quarkiverse.cxf.CXFRuntimeUtils;
 import io.quarkiverse.cxf.CXFServletInfo;
 import io.quarkiverse.cxf.CxfClientProducer.ClientFactoryCustomizer;
+import io.quarkiverse.cxf.QuarkusCxfUtils;
 import io.quarkiverse.cxf.transport.CxfHandler.EndpointFactoryCustomizer;
 import io.quarkiverse.cxf.ws.security.CxfWsSecurityConfig.ClientOrEndpointSecurityConfig;
 import io.quarkiverse.cxf.ws.security.CxfWsSecurityConfig.ClientSecurityConfig;
@@ -77,15 +78,17 @@ public class WssFactoryCustomizer implements ClientFactoryCustomizer, EndpointFa
                 final STSClient client = new STSClient(BusFactory.getDefaultBus());
                 client.setWsdlLocation(sts.wsdl().get());
                 if (sts.serviceName().isEmpty()) {
-                    throw new IllegalStateException("If you specify quarkus.cxf." + kind + ".\"" + key
-                            + "\".security.sts.client.wsdl you must also specify quarkus.cxf." + kind + ".\"" + key
-                            + "\".security.sts.client.service-name");
+                    final String prefix = "quarkus.cxf." + kind + "." + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(key)
+                            + ".security.sts.client.";
+                    throw new IllegalStateException("If you specify " + prefix + "wsdl you must also specify " + prefix
+                            + "service-name");
                 }
                 client.setServiceName(sts.serviceName().get());
                 if (sts.endpointName().isEmpty()) {
-                    throw new IllegalStateException("If you specify quarkus.cxf." + kind + ".\"" + key
-                            + "\".security.sts.client.wsdl you must also specify quarkus.cxf." + kind + ".\"" + key
-                            + "\".security.sts.client.endpoint-name");
+                    final String prefix = "quarkus.cxf." + kind + "." + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(key)
+                            + ".security.sts.client.";
+                    throw new IllegalStateException("If you specify " + prefix + "wsdl you must also specify " + prefix
+                            + "endpoint-name");
                 }
                 client.setEndpointName(sts.endpointName().get());
 

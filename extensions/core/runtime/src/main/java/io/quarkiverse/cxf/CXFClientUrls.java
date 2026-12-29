@@ -136,21 +136,18 @@ public final class CXFClientUrls {
         if (configuredUrl.isPresent()) {
             return configuredUrl.get();
         }
-        final String option = "quarkus.cxf.client." + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(clientName)
-                + ".client-endpoint-url";
         final String attribute = "the url attribute of @" + CXFClient.class.getSimpleName();
-        final String messagePrefix = "Cannot create the client " + clientName + " for the service interface " + sei
-                + ", because " + option + " is not set and ";
         if (annotationUrls.size() > 1) {
-            throw new IllegalStateException(messagePrefix
+            throw new IllegalStateException(messagePrefix(clientName, sei)
                     + "the injection points of that client specify different values of " + attribute + ": "
                     + annotationUrls.stream().collect(Collectors.joining("\", \"", "\"", "\""))
-                    + "; either set " + option + " or specify the same value of " + attribute
+                    + "; either set " + endpointUrlOption(clientName) + " or specify the same value of " + attribute
                     + " on all injection points of the client " + clientName);
         }
         final String rawUrl = annotationUrls.isEmpty() ? "" : annotationUrls.iterator().next();
         if (rawUrl.isEmpty()) {
-            throw new IllegalStateException(messagePrefix + attribute + " is not specified either; set " + option
+            throw new IllegalStateException(messagePrefix(clientName, sei) + attribute + " is not specified either; set "
+                    + endpointUrlOption(clientName)
                     + " or " + attribute + " to the URL of the remote service endpoint");
         }
         final String rawAttribute = "@" + CXFClient.class.getSimpleName() + "(url = \"" + rawUrl + "\")";
@@ -158,13 +155,25 @@ public final class CXFClientUrls {
         try {
             url = PropertyExpressions.expand(rawUrl);
         } catch (IllegalArgumentException e) {
-            throw new IllegalStateException(messagePrefix + rawAttribute + " cannot be expanded: " + e.getMessage(), e);
+            throw new IllegalStateException(
+                    messagePrefix(clientName, sei) + rawAttribute + " cannot be expanded: " + e.getMessage(), e);
         }
         if (url.isBlank()) {
-            throw new IllegalStateException(messagePrefix + rawAttribute + " expands to an empty string; set " + option
+            throw new IllegalStateException(messagePrefix(clientName, sei) + rawAttribute + " expands to an empty string; set "
+                    + endpointUrlOption(clientName)
                     + " or " + attribute + " to the URL of the remote service endpoint");
         }
         return url;
+    }
+
+    /* Computed only on the failure paths of requireEndpointUrl() */
+    private static String endpointUrlOption(String clientName) {
+        return "quarkus.cxf.client." + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(clientName) + ".client-endpoint-url";
+    }
+
+    private static String messagePrefix(String clientName, String sei) {
+        return "Cannot create the client " + clientName + " for the service interface " + sei
+                + ", because " + endpointUrlOption(clientName) + " is not set and ";
     }
 
 }

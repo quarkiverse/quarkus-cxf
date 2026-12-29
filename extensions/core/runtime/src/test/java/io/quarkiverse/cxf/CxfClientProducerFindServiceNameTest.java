@@ -76,7 +76,7 @@ public class CxfClientProducerFindServiceNameTest {
                 .hasMessageContaining("contains no port named {http://other/}AlphaPort of type " + HELLO_PORT_TYPE)
                 .hasMessageContaining("Ports of that type available in the WSDL: [{" + NS + "}AlphaPort, {" + NS
                         + "}BetaPort]")
-                .hasMessageContaining("Make sure that quarkus.cxf.client.\"myClient\".endpoint-name")
+                .hasMessageContaining("Make sure that quarkus.cxf.client.myClient.endpoint-name")
                 .hasMessageNotContaining("@WebService");
     }
 
@@ -113,9 +113,18 @@ public class CxfClientProducerFindServiceNameTest {
     void multipleServices() throws WSDLException {
         Assertions.assertThatThrownBy(() -> find(ambiguous(), null, null))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("quarkus.cxf.client.\"myClient\"")
+                .hasMessageContaining("quarkus.cxf.client.myClient")
                 .hasMessageContaining("contains multiple services having a port of type " + HELLO_PORT_TYPE)
-                .hasMessageContaining("Set quarkus.cxf.client.\"myClient\".endpoint-name");
+                .hasMessageContaining("Set quarkus.cxf.client.myClient.endpoint-name");
+    }
+
+    @Test
+    void clientNameWithPeriodIsQuoted() throws WSDLException {
+        final Definition definition = ambiguous();
+        Assertions.assertThatThrownBy(() -> CxfClientProducer.findServiceName(definition, HELLO_PORT_TYPE, null, null,
+                "test.wsdl", "my.client", "org.acme.HelloService"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Set quarkus.cxf.client.\"my.client\".endpoint-name");
     }
 
     @Test
