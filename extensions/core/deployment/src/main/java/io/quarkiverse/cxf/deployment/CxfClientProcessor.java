@@ -48,6 +48,7 @@ import io.quarkiverse.cxf.CxfClientProducer;
 import io.quarkiverse.cxf.CxfFixedConfig;
 import io.quarkiverse.cxf.CxfFixedConfig.ClientFixedConfig;
 import io.quarkiverse.cxf.HTTPConduitImpl;
+import io.quarkiverse.cxf.QuarkusCxfUtils;
 import io.quarkiverse.cxf.annotation.CXFClient;
 import io.quarkiverse.cxf.graal.QuarkusCxfFeature;
 import io.quarkus.arc.deployment.BeanDiscoveryFinishedBuildItem;
@@ -325,7 +326,7 @@ public class CxfClientProcessor {
                 .filter(cl -> cl.getValue() != null && cl.getValue().alternative().isPresent())
                 .map(Map.Entry::getKey)
                 .sorted()
-                .map(key -> "quarkus.cxf.client.\"" + key + "\".alternative")
+                .map(key -> "quarkus.cxf.client." + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(key) + ".alternative")
                 .collect(Collectors.joining(", "));
         if (!keys.isEmpty()) {
             throw new IllegalStateException(
@@ -400,7 +401,9 @@ public class CxfClientProcessor {
             default:
                 throw new IllegalStateException("quarkus.cxf.client.\"client-name\".service-interface = "
                         + serviceInterfaceName + " expected once, but found " + configsBySei.size() + " times in "
-                        + configsBySei.stream().map(k -> "quarkus.cxf.client.\"" + k.getKey() + "\".service-interface")
+                        + configsBySei.stream()
+                                .map(k -> "quarkus.cxf.client." + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(k.getKey())
+                                        + ".service-interface")
                                 .collect(Collectors.joining(", "))
                         + "; either inject the client using an explicit client name, e.g. @CXFClient(\"client-name\"),"
                         + " or keep that service-interface only in one of those configurations");

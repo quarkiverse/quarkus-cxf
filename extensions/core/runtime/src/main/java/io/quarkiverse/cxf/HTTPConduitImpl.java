@@ -50,12 +50,12 @@ public enum HTTPConduitImpl implements HTTPConduitSpec {
         @Override
         public TLSClientParameters createTLSClientParameters(CXFClientInfo cxfClientInfo) {
             if (cxfClientInfo.getHostnameVerifier() != null) {
+                final String clientKey = "quarkus.cxf.client."
+                        + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(cxfClientInfo.getConfigKey());
                 throw new IllegalStateException(
-                        getConduitDescription() + " does not support quarkus.cxf.client."
-                                + cxfClientInfo.getConfigKey() + ".hostname-verifier."
+                        getConduitDescription() + " does not support " + clientKey + ".hostname-verifier."
                                 + " AllowAllHostnameVerifier can be replaced by using a named TLS configuration"
-                                + " (via quarkus.cxf.client."
-                                + cxfClientInfo.getConfigKey() + ".tls-configuration-name)"
+                                + " (via " + clientKey + ".tls-configuration-name)"
                                 + " with quarkus.tls.\"tls-bucket-name\".hostname-verification-algorithm set to NONE");
             }
             return new QuarkusTLSClientParameters(cxfClientInfo.getTlsConfigurationName(), cxfClientInfo.getTlsConfiguration());

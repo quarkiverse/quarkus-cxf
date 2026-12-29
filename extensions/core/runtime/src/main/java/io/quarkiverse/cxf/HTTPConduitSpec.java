@@ -96,19 +96,19 @@ public interface HTTPConduitSpec {
              * to the legacy conduit implementations
              */
             if (tlsConfig.isTrustAll()) {
-                throw new IllegalStateException(
-                        this.getClass().getName().replace("Factory", "")
-                                + " does not support quarkus.tls." + cxfClientInfo.getConfigKey() + ".trust-all. ");
+                throw new IllegalStateException(getConduitDescription()
+                        + " does not support " + tlsKey(cxfClientInfo) + ".trust-all.");
             }
             if (tlsConfig.getHostnameVerificationAlgorithm().isPresent()) {
                 throw new IllegalStateException(getConduitDescription()
-                        + " does not support quarkus.tls." + cxfClientInfo.getConfigKey()
-                        + ".hostname-verification-algorithm. Use quarkus.cxf.client." + cxfClientInfo.getConfigKey()
+                        + " does not support " + tlsKey(cxfClientInfo)
+                        + ".hostname-verification-algorithm. Use quarkus.cxf.client."
+                        + QuarkusCxfUtils.quoteCongurationKeyIfNeeded(cxfClientInfo.getConfigKey())
                         + ".hostname-verifier instead.");
             }
             if (bucketConfig.reloadPeriod().isPresent()) {
                 throw new IllegalStateException(getConduitDescription()
-                        + " does not support quarkus.tls." + cxfClientInfo.getConfigKey()
+                        + " does not support " + tlsKey(cxfClientInfo)
                         + ".reload-period. Remove the setting and restart the application with the new trust or key stores.");
             }
         }
@@ -116,5 +116,12 @@ public interface HTTPConduitSpec {
     }
 
     String getConduitDescription();
+
+    /*
+     * Computed only on the failure paths of createTLSClientParameters()
+     */
+    private static String tlsKey(CXFClientInfo cxfClientInfo) {
+        return CXFClientInfo.tlsConfigurationKey(cxfClientInfo.getEffectiveTlsConfigurationName());
+    }
 
 }

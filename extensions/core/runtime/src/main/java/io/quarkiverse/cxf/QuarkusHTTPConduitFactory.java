@@ -91,11 +91,11 @@ public class QuarkusHTTPConduitFactory implements HTTPConduitFactory {
         if (!cxfClientInfo.getHttpVersions().isEmpty() && httpConduit instanceof URLConnectionHTTPConduit) {
             throw unsupportedVersions(cxfClientInfo);
         }
-        if (httpConduit instanceof HttpClientHTTPConduit) {
+        if (httpConduit instanceof HttpClientHTTPConduit && Log.isEnabled(Logger.Level.WARN)) {
             Log.warnf("Usage of %s is deprecated since Quarkus CXF 3.18.0."
-                    + " You may want to review the options quarkus.cxf.http-conduit-factory and/or quarkus.cxf.client.\"%s\".http-conduit-factory",
+                    + " You may want to review the options quarkus.cxf.http-conduit-factory and/or quarkus.cxf.client.%s.http-conduit-factory",
                     HttpClientHTTPConduit.class.getName(),
-                    cxfClientInfo.getConfigKey());
+                    QuarkusCxfUtils.quoteCongurationKeyIfNeeded(cxfClientInfo.getConfigKey()));
         }
         httpConduitImpl.tlsClientParameters(cxfClientInfo, vertx).ifPresent(httpConduit::setTlsClientParameters);
         final HTTPClientPolicy policy = new HTTPClientPolicy();

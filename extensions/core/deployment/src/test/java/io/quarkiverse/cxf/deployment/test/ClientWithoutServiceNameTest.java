@@ -182,11 +182,11 @@ public class ClientWithoutServiceNameTest {
     void ambiguous() {
         Assertions.assertThatThrownBy(() -> ambiguous.get().hello("foo"))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("quarkus.cxf.client.\"ambiguous\"")
+                .hasMessageContaining("quarkus.cxf.client.ambiguous")
                 .hasMessageContaining("contains multiple services having a port of type {" + NS + "}HelloService")
                 .hasMessageContaining("{" + NS + "}AlphaService")
                 .hasMessageContaining("{" + NS + "}BetaService")
-                .hasMessageContaining("Set quarkus.cxf.client.\"ambiguous\".endpoint-name");
+                .hasMessageContaining("Set quarkus.cxf.client.ambiguous.endpoint-name");
     }
 
     @Test
@@ -218,7 +218,7 @@ public class ClientWithoutServiceNameTest {
     void noMatch() {
         Assertions.assertThatThrownBy(() -> noMatch.get().hello("foo"))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("quarkus.cxf.client.\"noMatch\"")
+                .hasMessageContaining("quarkus.cxf.client.noMatch")
                 .hasMessageContaining("contains no service having a port of type {" + NS + "}HelloService")
                 .hasMessageContaining("Port types available in the WSDL: [{" + NS + "}OtherService]")
                 .hasMessageContaining("name and targetNamespace attributes of the @WebService annotation on "

@@ -62,6 +62,15 @@ public class HostnameVerifierTest {
             .overrideConfigKey("quarkus.cxf.client.helloVertx.http-conduit-factory", "VertxHttpClientHTTPConduitFactory")
             .overrideConfigKey("quarkus.cxf.client.helloVertx.tls-configuration-name", "client-pkcs12")
 
+            /* The same as helloVertx, but with a client name containing a period, which has to be quoted in the keys */
+            .overrideConfigKey("quarkus.cxf.client.\"hello.vertx\".client-endpoint-url",
+                    "https://localhost:8444/services/hello")
+            .overrideConfigKey("quarkus.cxf.client.\"hello.vertx\".service-interface", HelloService.class.getName())
+            .overrideConfigKey("quarkus.cxf.client.\"hello.vertx\".hostname-verifier", "#customHostnameVerifier")
+            .overrideConfigKey("quarkus.cxf.client.\"hello.vertx\".http-conduit-factory",
+                    "VertxHttpClientHTTPConduitFactory")
+            .overrideConfigKey("quarkus.cxf.client.\"hello.vertx\".tls-configuration-name", "client-pkcs12")
+
             /* Client with URLConnectionHTTPConduitFactory */
             /*
              * The HTTP client of UrlConnection skips the HostnameVerifier if
@@ -88,6 +97,9 @@ public class HostnameVerifierTest {
     @CXFClient("helloVertx")
     HelloService helloVertx;
 
+    @CXFClient("hello.vertx")
+    HelloService helloVertxWithPeriod;
+
     @CXFClient("helloUrlConnection")
     HelloService helloUrlConnection;
 
@@ -106,6 +118,12 @@ public class HostnameVerifierTest {
         Assertions.assertThatThrownBy(() -> helloVertx.hello("Doe")).hasRootCauseMessage(
                 "http-conduit-factory = VertxHttpClientHTTPConduitFactory does not support quarkus.cxf.client.helloVertx.hostname-verifier. AllowAllHostnameVerifier can be replaced by using a named TLS configuration (via quarkus.cxf.client.helloVertx.tls-configuration-name) with quarkus.tls.\"tls-bucket-name\".hostname-verification-algorithm set to NONE");
         Assertions.assertThat(customHostnameVerifier.getCheckedHostNames()).isEmpty();
+    }
+
+    @Test
+    void customHostnameVerifierVertxClientNameWithPeriod() {
+        Assertions.assertThatThrownBy(() -> helloVertxWithPeriod.hello("Doe")).hasRootCauseMessage(
+                "http-conduit-factory = VertxHttpClientHTTPConduitFactory does not support quarkus.cxf.client.\"hello.vertx\".hostname-verifier. AllowAllHostnameVerifier can be replaced by using a named TLS configuration (via quarkus.cxf.client.\"hello.vertx\".tls-configuration-name) with quarkus.tls.\"tls-bucket-name\".hostname-verification-algorithm set to NONE");
     }
 
     @Test

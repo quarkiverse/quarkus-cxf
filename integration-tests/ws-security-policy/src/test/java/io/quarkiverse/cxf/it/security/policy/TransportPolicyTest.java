@@ -81,7 +81,7 @@ public class TransportPolicyTest {
                         .then()
                         .statusCode(500)
                         .body(Matchers.containsString(
-                                "http-conduit-factory = URLConnectionHTTPConduitFactory does not support quarkus.tls.helloAllowAllTlsConfig.hostname-verification-algorithm. Use quarkus.cxf.client.helloAllowAllTlsConfig.hostname-verifier instead."));
+                                "http-conduit-factory = URLConnectionHTTPConduitFactory does not support quarkus.tls.helloAllowAll.hostname-verification-algorithm. Use quarkus.cxf.client.helloAllowAllTlsConfig.hostname-verifier instead."));
                 break;
             default:
                 throw new IllegalArgumentException("Unexpected value: " + defaultImpl);

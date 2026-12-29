@@ -860,7 +860,6 @@ public class VertxHttpClientHTTPConduit extends HTTPConduit {
                 Message message) throws IOException {
             if (redirects.contains(newURL)) {
                 final Integer maxSameURICount = PropertyUtils.getInteger(message, AUTO_REDIRECT_MAX_SAME_URI_COUNT);
-                final String qKey = QuarkusCxfUtils.quoteCongurationKeyIfNeeded(configKey);
                 if (maxSameURICount != null) {
                     final long sameUriRetransmitsToBePerformed = redirects.stream()
                             .skip(1) // the first element is not a retransmit
@@ -869,6 +868,7 @@ public class VertxHttpClientHTTPConduit extends HTTPConduit {
                             + 1 // +1 because newURL was not added to redirects yet
                     ;
                     if (sameUriRetransmitsToBePerformed > maxSameURICount.longValue()) {
+                        final String qKey = QuarkusCxfUtils.quoteCongurationKeyIfNeeded(configKey);
                         final String msg = "Redirect chain with too many same URIs " + newURL
                                 + " (found " + sameUriRetransmitsToBePerformed + ", allowed <= " + maxSameURICount.longValue()
                                 + ")"
@@ -882,6 +882,7 @@ public class VertxHttpClientHTTPConduit extends HTTPConduit {
                     /* Allowed number of same URI */
                     return;
                 }
+                final String qKey = QuarkusCxfUtils.quoteCongurationKeyIfNeeded(configKey);
                 final String msg = "Redirect loop detected by client " + qKey + ": "
                         + redirects.stream().map(URI::toString).collect(Collectors.joining(" -> ")) + " -> " + newURL
                         + ". You may want to increase quarkus.cxf.client." + qKey
